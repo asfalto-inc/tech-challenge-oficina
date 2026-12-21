@@ -16,7 +16,7 @@ describe('AppController', () => {
 
   describe('root', () => {
     it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World oficina tech challenge!');
+      expect(appController.getHello()).toBe('oficina tech challenge');
     });
   });
 });
