@@ -1,0 +1,102 @@
+[tools]
+node = "26.15.1"
+pnpm = "12.30.1"
+
+# Atalhos de qualidade de código: cada task chama o script de mesmo nome do package.json.
+# Uso: mise run <task>  (ex.: mise run lint). Liste todas com: mise tasks
+
+[tasks.lint]
+description = "Roda o oxlint em src/ e test/ (falha com qualquer aviso)"
+run = "pnpm lint"
+
+[tasks."lint:fix"]
+description = "Corrige automaticamente o que o oxlint souber corrigir"
+run = "pnpm lint:fix"
+
+[tasks.format]
+description = "Formata src/ e test/ com o Prettier"
+run = "pnpm format"
+
+[tasks."format:check"]
+description = "Confere a formatação sem alterar arquivos"
+run = "pnpm format:check"
+
+[tasks.typecheck]
+description = "Checa os tipos com o TypeScript, sem gerar build"
+run = "pnpm typecheck"
+
+[tasks.test]
+description = "Roda os testes unitários (src/**/tests/unit)"
+run = "pnpm test"
+
+[tasks."test:integration"]
+description = "Roda os testes de integração (src/**/tests/integration)"
+run = "pnpm test:integration"
+
+[tasks."test:e2e"]
+description = "Roda os testes end-to-end (test/)"
+run = "pnpm test:e2e"
+
+[tasks."test:all"]
+description = "Roda todos os testes: unitários, integração e e2e"
+run = "pnpm test:all"
+
+[tasks."test:cov"]
+description = "Roda todos os testes com cobertura (mínimo de 90%)"
+run = "pnpm test:cov"
+
+[tasks."audit:deps"]
+description = "Procura vulnerabilidades altas ou críticas nas dependências"
+run = "pnpm audit:deps"
+
+[tasks.validate]
+description = "Roda tudo o que o pre-commit roda: lint, typecheck, testes e auditoria"
+run = "pnpm validate"
+
+# Banco de dados (Postgres no Docker, docker/compose.yml)
+
+[tasks."docker:up"]
+description = "Sobe o Postgres em segundo plano"
+run = "pnpm docker:up"
+
+[tasks."docker:down"]
+description = "Para e remove o container (os dados ficam no volume)"
+run = "pnpm docker:down"
+
+[tasks."docker:stop"]
+description = "Para o container sem removê-lo"
+run = "pnpm docker:stop"
+
+[tasks."docker:logs"]
+description = "Acompanha os logs do Postgres"
+run = "pnpm docker:logs"
+
+[tasks."docker:ps"]
+description = "Mostra o estado do container e do healthcheck"
+run = "pnpm docker:ps"
+
+[tasks."docker:db:psql"]
+description = "Abre o psql dentro do container"
+run = "pnpm docker:db:psql"
+
+[tasks."docker:down:volumes"]
+description = "APAGA os dados do banco: remove o container e o volume"
+run = "pnpm docker:down:volumes"
+
+[tasks."docker:reset"]
+description = "APAGA os dados do banco e sobe um Postgres vazio"
+run = "pnpm docker:reset"
+
+# Prisma
+
+[tasks."prisma:generate"]
+description = "Gera o Prisma Client em src/generated/prisma (roda sozinho no pnpm install)"
+run = "pnpm prisma:generate"
+
+[tasks."db:migrate"]
+description = "Cria e aplica migrations a partir do prisma/schema.prisma (precisa do Postgres no ar)"
+run = "pnpm db:migrate"
+
+[tasks."db:studio"]
+description = "Abre o Prisma Studio para navegar pelos dados"
+run = "pnpm db:studio"
