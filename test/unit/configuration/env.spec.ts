@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { validate } from '@/configuration/env.js';
+import { InvalidEnvironmentError } from '@/configuration/errors/invalid-environment.error.js';
+
+const VALID_CONFIG = {
+  NODE_ENV: 'development',
+  PORT: '4001',
+  POSTGRES_PORT: '5499',
+  DATABASE_URL: 'postgresql://oficina:secret@localhost:5499/oficina',
+  POSTGRES_USER: 'oficina',
+  POSTGRES_PASSWORD: 'secret',
+  POSTGRES_DB: 'oficina',
+  OBSERVE_APP_KEY: 'observe-app-key',
+  OBSERVE_APP_SECRET: 'observe-app-secret',
+};
+
+const VALIDATED_CONFIG = {
+  ...VALID_CONFIG,
+  PORT: 4001,
+  POSTGRES_PORT: 5499,
+};
+
+describe('validate', () => {
+  it('should return every variable with the ports as numbers', () => {
+    const validatedConfig = validate(VALID_CONFIG);
+
+    expect(validatedConfig).toStrictEqual({
+      NODE_ENV: 'development',
+      PORT: 4001,
+      POSTGRES_PORT: 5499,
+      DATABASE_URL: 'postgresql://oficina:secret@localhost:5499/oficina',
+      POSTGRES_USER: 'oficina',
+      POSTGRES_PASSWORD: 'secret',
+      POSTGRES_DB: 'oficina',
+      OBSERVE_APP_KEY: 'observe-app-key',
+      OBSERVE_APP_SECRET: 'observe-app-secret',
+    });
+  });
+
+  it('should drop the variables the schema does not declare', () => {
+    const config = { ...VALID_CONFIG, HOME: '/home/oficina', PATH: '/usr/bin' };
+
+    const validatedConfig = validate(config);
+
+    expect(validatedConfig).toStrictEqual(VALIDATED_CONFIG);
+  });
+
+  it.each([
+    { case: 'absent', value: undefined },
+    { case: 'empty', value: '' },
+  ])('should default the ports when they are $case', ({ value }) => {
+    const config = { ...VALID_CONFIG, PORT: value, POSTGRES_PORT: value };
+
+    const validatedConfig = validate(config);
+
+    expect(validatedConfig).toStrictEqual({
+      ...VALIDATED_CONFIG,
+      PORT: 3000,
+      POSTGRES_PORT: 5436,
+    });
+  });
+
+  it.each([
+    { case: 'absent', value: undefined },
+    { case: 'empty', value: '' },
+  ])(
+    'should accept the Observe keys when they are $case and leave them undefined',
+    ({ value }) => {
+      const config = {
+        ...VALID_CONFIG,
+        OBSERVE_APP_KEY: value,
+        OBSERVE_APP_SECRET: value,
+      };
+
+      const validatedConfig = validate(config);
+
+      expect(validatedConfig.OBSERVE_APP_KEY).toBeUndefined();
+      expect(validatedConfig.OBSERVE_APP_SECRET).toBeUndefined();
+    },
+  );
+
+  it.each([
+    { variable: 'NODE_ENV' },
+    { variable: 'DATABASE_URL' },
+    { variable: 'POSTGRES_USER' },
+    { variable: 'POSTGRES_PASSWORD' },
+    { variable: 'POSTGRES_DB' },
+  ])('should reject only $variable when it is missing', ({ variable }) => {
+    const config = { ...VALID_CONFIG, [variable]: undefined };
+
+    expect(() => validate(config)).toThrow(InvalidEnvironmentError);
+    expect(_failedVariables(config)).toEqual([variable]);
+  });
+
+  it.each([
+    { variable: 'NODE_ENV', value: 'staging' },
+    { variable: 'PORT', value: 'abc' },
+    { variable: 'PORT', value: '-1' },
+    { variable: 'PORT', value: '65536' },
+    { variable: 'PORT', value: '3000.5' },
+    { variable: 'POSTGRES_PORT', value: 'abc' },
+    { variable: 'POSTGRES_PORT', value: '-1' },
+    { variable: 'POSTGRES_PORT', value: '65536' },
+    { variable: 'DATABASE_URL', value: 'not-a-url' },
+    { variable: 'DATABASE_URL', value: 'mysql://oficina:secret@localhost/x' },
+    { variable: 'POSTGRES_USER', value: '' },
+  ])(
+    'should reject only $variable when its value is $value',
+    ({ variable, value }) => {
+      const config = { ...VALID_CONFIG, [variable]: value };
+
+      expect(() => validate(config)).toThrow(InvalidEnvironmentError);
+      expect(_failedVariables(config)).toEqual([variable]);
+    },
+  );
+
+  it('should report every invalid variable at once', () => {
+    const config = { ...VALID_CONFIG, NODE_ENV: 'staging', PORT: 'abc' };
+
+    const failedVariables = _failedVariables(config);
+
+    expect(failedVariables).toEqual(['NODE_ENV', 'PORT']);
+  });
+
+  it('should name each invalid variable in the error message', () => {
+    const config = { ...VALID_CONFIG, DATABASE_URL: undefined };
+
+    expect(() => validate(config)).toThrow(/- DATABASE_URL: /);
+  });
+
+  it.each([
+    { variable: 'NODE_ENV', value: 'production' },
+    { variable: 'NODE_ENV', value: 'test' },
+    { variable: 'DATABASE_URL', value: 'postgres://oficina@db:5432/oficina' },
+  ])('should accept $variable set to $value', ({ variable, value }) => {
+    const config = { ...VALID_CONFIG, [variable]: value };
+
+    const validatedConfig = validate(config);
+
+    expect(validatedConfig).toStrictEqual({
+      ...VALIDATED_CONFIG,
+      [variable]: value,
+    });
+  });
+
+  it.each([
+    { port: '0', expected: 0 },
+    { port: '65535', expected: 65535 },
+  ])(
+    'should accept the port $port at the range boundary',
+    ({ port, expected }) => {
+      const config = { ...VALID_CONFIG, PORT: port };
+
+      const validatedConfig = validate(config);
+
+      expect(validatedConfig.PORT).toBe(expected);
+    },
+  );
+});
+
+function _failedVariables(config: Record<string, unknown>): string[] {
+  try {
+    validate(config);
+  } catch (error) {
+    if (error instanceof InvalidEnvironmentError) {
+      return error.issues.map((issue) => issue.variable);
+    }
+
+    throw error;
+  }
+
+  return [];
+}
