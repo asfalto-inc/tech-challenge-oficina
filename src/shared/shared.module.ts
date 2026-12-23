@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
 import { MEDIATOR } from './application/mediator/mediator.interface.js';
 import { ERROR_REPORTER } from './application/monitoring/error-reporter.interface.js';
-import { PrismaService } from './infrastructure/database/prisma.service.js';
-import { InProcessMediator } from './infrastructure/mediator/in-process-mediator.adapter.js';
-import { LoggerErrorReporter } from './infrastructure/monitoring/logger-error-reporter.adapter.js';
+import { PrismaService } from './frameworks-drivers/database/prisma.service.js';
+import { InProcessMediator } from './frameworks-drivers/mediator/in-process-mediator.adapter.js';
+import { LoggerErrorReporter } from './frameworks-drivers/monitoring/logger-error-reporter.adapter.js';
 
 @Module({
   providers: [

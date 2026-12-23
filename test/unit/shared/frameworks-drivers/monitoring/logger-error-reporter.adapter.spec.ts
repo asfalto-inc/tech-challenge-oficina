@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LoggerErrorReporter } from '@/shared/infrastructure/monitoring/logger-error-reporter.adapter.js';
+import { LoggerErrorReporter } from '@/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.js';
 
 let sut: LoggerErrorReporter;
 

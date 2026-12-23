@@ -46,7 +46,7 @@ export default defineConfig({
       reportsDirectory: './coverage',
       include: ['src/**/*.ts'],
       exclude: [
-        'src/shared/infrastructure/database/generated/**',
+        'src/shared/frameworks-drivers/database/generated/**',
         'src/**/*.module.ts',
         'src/**/*.interface.ts',
         'src/**/index.ts',

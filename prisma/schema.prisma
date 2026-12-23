@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client"
-  output   = "../src/shared/infrastructure/database/generated"
+  output   = "../src/shared/frameworks-drivers/database/generated"
 }
 
 datasource db {

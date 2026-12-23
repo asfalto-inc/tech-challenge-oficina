@@ -95,7 +95,7 @@ pnpm -v   # 12.30.1
 cp .env.example .env
 
 # 7. Instalar as dependências. Também ativa os hooks do git ("prepare")
-#    e gera o Prisma Client em src/shared/infrastructure/database/generated ("postinstall")
+#    e gera o Prisma Client em src/shared/frameworks-drivers/database/generated ("postinstall")
 pnpm install
 
 # 8. Subir o Postgres no Docker e conferir se ficou "healthy"
@@ -162,13 +162,13 @@ O Postgres não tem versões LTS: cada versão principal recebe correções por 
 
 **Prisma 7** é o ORM. Por enquanto ele está só instalado e conectado à aplicação, **sem nenhum model**:
 
-| Arquivo                                                | Papel                                                                                                                                  |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `prisma/schema.prisma`                                 | Schema do banco: generator do client e datasource Postgres. Os models entram aqui                                                      |
-| `prisma.config.ts`                                     | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                   |
-| `src/shared/infrastructure/database/generated/`        | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                              |
-| `src/shared/infrastructure/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService) |
-| `src/shared/shared.module.ts`                          | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                   |
+| Arquivo                                                    | Papel                                                                                                                                  |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `prisma/schema.prisma`                                     | Schema do banco: generator do client e datasource Postgres. Os models entram aqui                                                      |
+| `prisma.config.ts`                                         | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                   |
+| `src/shared/frameworks-drivers/database/generated/`        | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                              |
+| `src/shared/frameworks-drivers/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService) |
+| `src/shared/shared.module.ts`                              | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                   |
 
 | Comando                | mise                       | O que faz                                                                                           |
 | ---------------------- | -------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -206,13 +206,13 @@ Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedRespo
 
 Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretamente: ele **notifica um evento**, e quem tiver interesse **se inscreve** nele. É o Mediator (barramento de comunicação em memória): quem publica não conhece quem escuta. Existe **um só** para a aplicação inteira, exportado pelo `SharedModule`.
 
-| Arquivo                                                                 | Papel                                                                                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `src/shared/application/mediator/mediator.interface.ts`                 | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de eventos `MediatorEvents`            |
-| `src/shared/infrastructure/mediator/in-process-mediator.adapter.ts`     | `InProcessMediator`: a implementação em memória, no mesmo processo                                                       |
-| `src/shared/application/monitoring/error-reporter.interface.ts`         | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                       |
-| `src/shared/infrastructure/monitoring/logger-error-reporter.adapter.ts` | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta) |
-| `test/fakes/shared/fake-mediator.ts`                                    | `FakeMediator`: guarda em `notified` os eventos notificados, para os testes dos casos de uso                             |
+| Arquivo                                                                     | Papel                                                                                                                    |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `src/shared/application/mediator/mediator.interface.ts`                     | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de eventos `MediatorEvents`            |
+| `src/shared/frameworks-drivers/mediator/in-process-mediator.adapter.ts`     | `InProcessMediator`: a implementação em memória, no mesmo processo                                                       |
+| `src/shared/application/monitoring/error-reporter.interface.ts`             | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                       |
+| `src/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.ts` | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta) |
+| `test/fakes/shared/fake-mediator.ts`                                        | `FakeMediator`: guarda em `notified` os eventos notificados, para os testes dos casos de uso                             |
 
 **Como o `InProcessMediator` se comporta:**
 
@@ -325,13 +325,13 @@ Outros comandos:
 
 Testes que existem hoje:
 
-| Arquivo                                                                            | O que garante                                                                                                                      |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `test/unit/configuration/env.spec.ts`                                              | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                              |
-| `test/unit/configuration/configuration-env.spec.ts`                                | O agrupamento das variáveis por assunto (`app`, `database`)                                                                        |
-| `test/unit/shared/infrastructure/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, não esperar handler assíncrono e erro de um handler não afetar os outros |
-| `test/unit/shared/infrastructure/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger (mensagem e stack de um `Error`, ou o valor legível)                                                 |
-| `test/e2e/app.e2e-spec.ts`                                                         | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                |
+| Arquivo                                                                                | O que garante                                                                                                                      |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `test/unit/configuration/env.spec.ts`                                                  | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                              |
+| `test/unit/configuration/configuration-env.spec.ts`                                    | O agrupamento das variáveis por assunto (`app`, `database`)                                                                        |
+| `test/unit/shared/frameworks-drivers/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, não esperar handler assíncrono e erro de um handler não afetar os outros |
+| `test/unit/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger (mensagem e stack de um `Error`, ou o valor legível)                                                 |
+| `test/e2e/app.e2e-spec.ts`                                                             | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                |
 
 Exemplo de teste unitário, em `test/unit/configuration/configuration-env.spec.ts`:
 
@@ -420,19 +420,21 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │   │   │                        # (env.ts valida, configuration-env.ts agrupa),
 │   │   │                        # opções do ConfigModule e Swagger (swagger.ts, /docs)
 │   │   └── errors/              # erros do assunto configuração (InvalidEnvironmentError)
+│   ├── modules/                 # um módulo por contexto delimitado (ver abaixo)
+│   │   └── authenticate/        # estrutura de exemplo, ainda sem código
 │   └── shared/                  # código compartilhado entre módulos
 │       ├── shared.module.ts     # exporta PrismaService, MEDIATOR e ERROR_REPORTER
 │       ├── application/         # portas (interfaces e tokens de injeção)
 │       │   ├── mediator/        # Mediator e o mapa de eventos MediatorEvents
 │       │   └── monitoring/      # ErrorReporter
-│       └── infrastructure/      # implementações das portas
+│       └── frameworks-drivers/  # implementações das portas
 │           ├── database/        # PrismaService
 │           │   └── generated/   # Prisma Client gerado (fora do git)
 │           ├── mediator/        # InProcessMediator
 │           └── monitoring/      # LoggerErrorReporter
 ├── test/                        # testes, fora do src/ (o caminho dentro espelha o src/)
 │   ├── fakes/                   # fakes compartilhados (ex.: fakes/shared/fake-mediator.ts)
-│   ├── unit/                    # unitários (ex.: unit/configuration/env.spec.ts)
+│   ├── unit/                    # unitários (ex.: unit/modules/authenticate/domain/)
 │   ├── integration/             # integração com infraestrutura real
 │   └── e2e/                     # ponta a ponta, via HTTP
 ├── prisma/
@@ -457,13 +459,51 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 
 O build gera a pasta `build/`, ignorada pelo git.
 
-**Erros ficam junto do assunto a que pertencem**, numa pasta `errors/`, com um arquivo por erro no formato `<nome>.error.ts`. Por exemplo, `src/configuration/errors/invalid-environment.error.ts`. Cada módulo novo terá a sua (`src/<módulo>/errors/`).
+**Estrutura de um módulo.** Cada contexto delimitado vira uma pasta em `src/modules/` (monólito modular, como no [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)). Dentro de cada módulo, as camadas seguem a Clean Architecture da referência da FIAP. O `authenticate` está criado só com as pastas, como modelo para os próximos:
+
+```
+src/modules/<módulo>/
+├── <módulo>.module.ts      # módulo do Nest: liga cada porta à sua implementação
+├── domain/
+│   ├── entities/           # entidades e agregados, com as regras de negócio
+│   ├── value-objects/      # CPF, placa, dinheiro...
+│   └── errors/             # erros de domínio (<nome>.error.ts)
+├── application/
+│   ├── ports/              # interfaces: repositórios, DAOs de leitura, serviços externos
+│   ├── dtos/               # entrada e saída dos casos de uso (dados simples, sem decorator)
+│   └── use-cases/          # um arquivo por caso de uso
+├── interface-adapters/
+│   ├── controllers/        # rotas do Nest e DTOs de HTTP (class-validator, @ApiProperty, Zod)
+│   └── presenters/         # transformam a saída do caso de uso na resposta da API
+├── frameworks-drivers/
+│   ├── database/           # repositórios e DAOs com Prisma
+│   ├── outbox/             # relay do outbox do módulo
+│   └── subscribers/        # consumidores da Queue (eventos de outros módulos)
+└── integration-events/     # contratos dos eventos que o módulo publica (MediatorEvents e QueueMessages)
+
+test/unit/modules/<módulo>/          # domain/ e application/, com fakes
+test/integration/modules/<módulo>/   # frameworks-drivers/, com Postgres real
+test/e2e/modules/<módulo>/           # as rotas do módulo via HTTP
+```
+
+As dependências apontam para dentro: `frameworks-drivers` → `interface-adapters` → `application` → `domain`. O `domain` não depende de nada (nem de Nest, nem de Prisma), e o caso de uso conhece só as portas e os DTOs dele. Um módulo nunca importa classes de outro módulo: a comunicação é pela interface pública ou por evento.
+
+**Buscar dados devolve DTO, sem passar pela entidade.** Os casos de uso ficam todos em `use-cases/`, mas há dois tipos, e o que muda entre eles é a porta que usam:
+
+| Tipo                      | O que o caso de uso faz                                               | Porta que usa                                                                               | Exemplo                                                                      |
+| ------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **Escrita** (muda estado) | Carrega a entidade, chama o método dela (onde está a regra) e salva   | **Repositório**: recebe e devolve a **entidade** (`findById`, `save`)                       | `ApproveServiceEstimateUseCase`: `findById` → `workOrder.approve()` → `save` |
+| **Leitura** (busca dados) | Busca e repassa o DTO. Não cria entidade, não aplica regra de negócio | **DAO**: devolve o **DTO** pronto, já no formato da resposta (`listByStatus`, `getDetails`) | `ListWorkOrdersUseCase`: `workOrdersDao.listByStatus()` → DTO                |
+
+Na leitura, montar a entidade só para convertê-la de volta em DTO é trabalho à toa: a entidade existe para proteger as regras na hora de mudar o estado, e buscar dados não muda nada. Por isso o DAO pode fazer a consulta do jeito mais barato (um `select` só com os campos da tela, um `join`) e devolver o DTO direto. O repositório nunca é usado para leitura de tela, e o DAO nunca é usado para alterar dados.
+
+**Erros ficam junto do assunto a que pertencem**, numa pasta `errors/`, com um arquivo por erro no formato `<nome>.error.ts`. Por exemplo, `src/configuration/errors/invalid-environment.error.ts`. Nos módulos, os erros de domínio ficam em `src/modules/<módulo>/domain/errors/`.
 
 O projeto é **ESM** (`"type": "module"`): imports terminam em `.js` mesmo apontando para um arquivo `.ts`. Prefira o alias `@/` a caminhos relativos longos:
 
 ```ts
-import { PrismaService } from '@/shared/infrastructure/database/prisma.service.js'; // ✅
-import { PrismaService } from '../../shared/infrastructure/database/prisma.service.js'; // evite
+import { PrismaService } from '@/shared/frameworks-drivers/database/prisma.service.js'; // ✅
+import { PrismaService } from '../../shared/frameworks-drivers/database/prisma.service.js'; // evite
 ```
 
 ---

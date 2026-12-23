@@ -2,7 +2,7 @@
 node_modules
 
 # código gerado (Prisma Client: pnpm prisma:generate)
-src/shared/infrastructure/database/generated
+src/shared/frameworks-drivers/database/generated
 
 # build e cobertura
 dist

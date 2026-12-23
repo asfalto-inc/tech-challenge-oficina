@@ -23,7 +23,7 @@
     "dist",
     "build",
     "coverage",
-    "src/shared/infrastructure/database/generated"
+    "src/shared/frameworks-drivers/database/generated"
   ],
   "rules": {
     "constructor-super": "error",
