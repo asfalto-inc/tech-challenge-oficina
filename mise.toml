@@ -90,7 +90,7 @@ run = "pnpm docker:reset"
 # Prisma
 
 [tasks."prisma:generate"]
-description = "Gera o Prisma Client em src/generated/prisma (roda sozinho no pnpm install)"
+description = "Gera o Prisma Client em src/shared/infrastructure/database/generated (roda sozinho no pnpm install)"
 run = "pnpm prisma:generate"
 
 [tasks."db:migrate"]

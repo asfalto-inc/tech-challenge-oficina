@@ -11,6 +11,7 @@ Tech challenge da primeira fase da Postech da FIAP.
   - [Rodando a aplicação](#rodando-a-aplicação)
   - [Banco de dados: Postgres e Prisma](#banco-de-dados-postgres-e-prisma)
   - [Documentação da API: Swagger](#documentação-da-api-swagger)
+  - [Comunicação entre módulos: Mediator](#comunicação-entre-módulos-mediator)
   - [Testes](#testes)
   - [Variáveis de ambiente](#variáveis-de-ambiente)
   - [Estrutura atual](#estrutura-atual)
@@ -94,7 +95,7 @@ pnpm -v   # 12.30.1
 cp .env.example .env
 
 # 7. Instalar as dependências. Também ativa os hooks do git ("prepare")
-#    e gera o Prisma Client em src/generated/prisma ("postinstall")
+#    e gera o Prisma Client em src/shared/infrastructure/database/generated ("postinstall")
 pnpm install
 
 # 8. Subir o Postgres no Docker e conferir se ficou "healthy"
@@ -161,13 +162,13 @@ O Postgres não tem versões LTS: cada versão principal recebe correções por 
 
 **Prisma 7** é o ORM. Por enquanto ele está só instalado e conectado à aplicação, **sem nenhum model**:
 
-| Arquivo                                                    | Papel                                                                                                                                  |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `prisma/schema.prisma`                                     | Schema do banco: generator do client e datasource Postgres. Os models entram aqui                                                      |
-| `prisma.config.ts`                                         | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                   |
-| `src/generated/prisma/`                                    | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                              |
-| `src/shared/frameworks-drivers/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService) |
-| `src/shared/shared.module.ts`                              | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                   |
+| Arquivo                                                | Papel                                                                                                                                  |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `prisma/schema.prisma`                                 | Schema do banco: generator do client e datasource Postgres. Os models entram aqui                                                      |
+| `prisma.config.ts`                                     | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                   |
+| `src/shared/infrastructure/database/generated/`        | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                              |
+| `src/shared/infrastructure/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService) |
+| `src/shared/shared.module.ts`                          | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                   |
 
 | Comando                | mise                       | O que faz                                                                                           |
 | ---------------------- | -------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -192,7 +193,7 @@ O `PrismaService` só abre a conexão na primeira query, então a API sobe mesmo
 
 ### Documentação da API: Swagger
 
-A documentação OpenAPI é gerada a partir dos controllers pelo `@nestjs/swagger`, configurado em `src/swagger.ts`:
+A documentação OpenAPI é gerada a partir dos controllers pelo `@nestjs/swagger`, configurado em `src/configuration/swagger.ts`:
 
 | Endereço                        | Conteúdo                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------- |
@@ -200,6 +201,98 @@ A documentação OpenAPI é gerada a partir dos controllers pelo `@nestjs/swagge
 | http://localhost:3000/docs-json | O documento OpenAPI em JSON (para Postman, Insomnia, geradores de client) |
 
 Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedResponse()` ou `@ApiResponse({ status, description })`. DTOs com class-validator precisam de `@ApiProperty()` nos campos. Schemas Zod 4.2+ usados com `@Body({ schema })` aparecem sem configuração extra.
+
+### Comunicação entre módulos: Mediator
+
+Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretamente: ele **notifica um evento**, e quem tiver interesse **se inscreve** nele. É o Mediator (barramento de comunicação em memória): quem publica não conhece quem escuta. Existe **um só** para a aplicação inteira, exportado pelo `SharedModule`.
+
+| Arquivo                                                                 | Papel                                                                                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `src/shared/application/mediator/mediator.interface.ts`                 | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de eventos `MediatorEvents`            |
+| `src/shared/infrastructure/mediator/in-process-mediator.adapter.ts`     | `InProcessMediator`: a implementação em memória, no mesmo processo                                                       |
+| `src/shared/application/monitoring/error-reporter.interface.ts`         | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                       |
+| `src/shared/infrastructure/monitoring/logger-error-reporter.adapter.ts` | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta) |
+| `test/fakes/shared/fake-mediator.ts`                                    | `FakeMediator`: guarda em `notified` os eventos notificados, para os testes dos casos de uso                             |
+
+**Como o `InProcessMediator` se comporta:**
+
+- Chama todos os handlers do evento, na ordem em que se inscreveram.
+- **Não espera** handler assíncrono: o `notifyAll` volta na hora e o próximo handler é chamado em seguida.
+- Um handler que lança erro (ou cuja Promise rejeita) **não derruba os outros nem quem notificou**: o erro vai para o `ErrorReporter`.
+- Notificar um evento sem nenhum inscrito não é erro.
+
+**1. Declarar os eventos do módulo.** O `MediatorEvents` é vazio no shared; cada módulo acrescenta os seus por declaration merging, na pasta `integration-events/`. O nome segue `<módulo>.<fato no passado>`, e o payload é um DTO só com valores simples (string, number, boolean), porque quem consome não pode ler o schema de outro módulo:
+
+```ts
+// src/modules/work-orders/integration-events/work-orders.events.ts
+declare module '@/shared/application/mediator/mediator.interface.js' {
+  interface MediatorEvents {
+    'work-orders.service-estimate-approved': {
+      workOrderId: string;
+      reservationId: string;
+    };
+    'work-orders.service-estimate-rejected': {
+      workOrderId: string;
+      reservationId: string;
+    };
+  }
+}
+
+export {};
+```
+
+A partir daí, o compilador recusa nome de evento que não existe e payload com campo errado.
+
+**2. Notificar.** Injete pela porta, nunca pela classe:
+
+```ts
+@Injectable()
+export class ApproveServiceEstimateUseCase {
+  constructor(@Inject(MEDIATOR) private readonly mediator: Mediator) {}
+
+  async execute(workOrderId: string): Promise<void> {
+    // ...aprova o orçamento, salva e obtém o reservationId da reserva...
+
+    this.mediator.notifyAll('work-orders.service-estimate-approved', {
+      workOrderId,
+      reservationId,
+    });
+  }
+}
+```
+
+**3. Escutar.** O módulo interessado se inscreve quando a aplicação sobe:
+
+```ts
+@Injectable()
+export class StockEventsSubscriber implements OnApplicationBootstrap {
+  constructor(
+    @Inject(MEDIATOR) private readonly mediator: Mediator,
+    private readonly confirmReservation: ConfirmReservationUseCase,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.mediator.registerHandler(
+      'work-orders.service-estimate-approved',
+      ({ reservationId }) => this.confirmReservation.execute(reservationId),
+    );
+  }
+}
+```
+
+**4. Testar.** No teste do caso de uso, use o `FakeMediator` e confira o que foi notificado:
+
+```ts
+expect(mediator.notified).toEqual([
+  {
+    eventName: 'work-orders.service-estimate-approved',
+    payload: { workOrderId, reservationId },
+  },
+]);
+```
+
+> [!IMPORTANT]
+> O `InProcessMediator` entrega na memória: se a aplicação cair depois do `notifyAll`, o evento se perde. Para o que não pode se perder (baixa no estoque, criação de acesso), o caminho previsto é o **outbox**: o caso de uso grava o evento no outbox do próprio schema, na mesma transação da mudança, e o Mediator só acorda quem processa o outbox. É o que vai entrar junto com o primeiro módulo.
 
 ### Testes
 
@@ -222,7 +315,7 @@ Outros comandos:
 
 **Convenções:**
 
-- **Testes fora do `src/`, na pasta `test/`**, como na estrutura original do Nest, separados por tipo (`unit/`, `integration/`, `e2e/`). Dentro de cada tipo, o caminho espelha o `src/`: o teste de `src/config/env.ts` fica em `test/unit/config/env.spec.ts`. Fakes e builders compartilhados também ficam em `test/`. Nada dessa pasta entra no build.
+- **Testes fora do `src/`, na pasta `test/`**, como na estrutura original do Nest, separados por tipo (`unit/`, `integration/`, `e2e/`). Dentro de cada tipo, o caminho espelha o `src/`: o teste de `src/configuration/env.ts` fica em `test/unit/configuration/env.spec.ts`. Fakes e builders compartilhados também ficam em `test/`. Nada dessa pasta entra no build.
 - **Sem globals.** Importe `describe`, `it`, `expect` e `vi` de `vitest` em cada arquivo.
 - **Mocks limpos automaticamente.** `clearMocks: true` equivale a um `vi.clearAllMocks()` antes de cada teste.
 - **Alias `@/`** aponta para `src/` (definido no `paths` do `tsconfig.json`) e funciona nos testes, no `tsc` e no build.
@@ -232,17 +325,19 @@ Outros comandos:
 
 Testes que existem hoje:
 
-| Arquivo                                      | O que garante                                                                                         |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `test/unit/config/env.spec.ts`               | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido |
-| `test/unit/config/configuration-env.spec.ts` | O agrupamento das variáveis por assunto (`app`, `database`)                                           |
-| `test/e2e/app.e2e-spec.ts`                   | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                   |
+| Arquivo                                                                            | O que garante                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `test/unit/configuration/env.spec.ts`                                              | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                              |
+| `test/unit/configuration/configuration-env.spec.ts`                                | O agrupamento das variáveis por assunto (`app`, `database`)                                                                        |
+| `test/unit/shared/infrastructure/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, não esperar handler assíncrono e erro de um handler não afetar os outros |
+| `test/unit/shared/infrastructure/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger (mensagem e stack de um `Error`, ou o valor legível)                                                 |
+| `test/e2e/app.e2e-spec.ts`                                                         | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                |
 
-Exemplo de teste unitário, em `test/unit/config/configuration-env.spec.ts`:
+Exemplo de teste unitário, em `test/unit/configuration/configuration-env.spec.ts`:
 
 ```ts
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import configurationEnv from '@/config/configuration-env.js';
+import configurationEnv from '@/configuration/configuration-env.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -278,7 +373,7 @@ A aplicação carrega o `.env` na inicialização, pelo `ConfigModule` do `@nest
 
 Os valores do `.env.example` são só para desenvolvimento local. Nunca coloque senhas reais nele.
 
-**Validação na inicialização.** As variáveis são validadas com [Zod](https://zod.dev) em `src/config/env.ts`, antes de qualquer módulo subir. Se alguma estiver faltando ou com valor inválido, a aplicação **não sobe** e lista todas as variáveis com problema de uma vez:
+**Validação na inicialização.** As variáveis são validadas com [Zod](https://zod.dev) em `src/configuration/env.ts`, antes de qualquer módulo subir. Se alguma estiver faltando ou com valor inválido, a aplicação **não sobe** e lista todas as variáveis com problema de uma vez:
 
 ```
 InvalidEnvironmentError: Variáveis de ambiente inválidas:
@@ -296,7 +391,7 @@ Regras atuais:
 
 Valor vazio (`PORT=`) conta como variável ausente.
 
-**Leitura agrupada.** O código não lê `process.env` direto. O `src/config/configuration-env.ts` agrupa as variáveis por assunto, e cada parte da aplicação lê pelo `ConfigService`:
+**Leitura agrupada.** O código não lê `process.env` direto. O `src/configuration/configuration-env.ts` agrupa as variáveis por assunto, e cada parte da aplicação lê pelo `ConfigService`:
 
 | Chave                                                   | Variável                                            |
 | ------------------------------------------------------- | --------------------------------------------------- |
@@ -310,9 +405,9 @@ Valor vazio (`PORT=`) conta como variável ausente.
 const url = configService.get<string>('database.url');
 ```
 
-As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/config/config-module-options.ts`.
+As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/configuration/config-module-options.ts`.
 
-**Ao criar uma variável nova:** adicione no schema de `src/config/env.ts`, no agrupamento de `src/config/configuration-env.ts`, no `.env.example` e nos testes em `test/unit/config/`.
+**Ao criar uma variável nova:** adicione no schema de `src/configuration/env.ts`, no agrupamento de `src/configuration/configuration-env.ts`, no `.env.example` e nos testes em `test/unit/configuration/`.
 
 ### Estrutura atual
 
@@ -321,17 +416,23 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 ├── src/
 │   ├── main.ts                  # cria a aplicação e sobe o servidor HTTP
 │   ├── app.module.ts            # módulo raiz, que importa os demais
-│   ├── swagger.ts               # configuração do Swagger (/docs)
-│   ├── config/                  # variáveis de ambiente: validação (env.ts), agrupamento
-│   │                            # (configuration-env.ts) e opções do ConfigModule
-│   │   └── errors/              # erros do assunto config (InvalidEnvironmentError)
-│   ├── shared/                  # código compartilhado entre módulos
-│   │   ├── shared.module.ts
-│   │   └── frameworks-drivers/
-│   │       └── database/        # PrismaService e configuração do banco
-│   └── generated/prisma/        # Prisma Client gerado (fora do git)
+│   ├── configuration/           # configuração da aplicação: variáveis de ambiente
+│   │   │                        # (env.ts valida, configuration-env.ts agrupa),
+│   │   │                        # opções do ConfigModule e Swagger (swagger.ts, /docs)
+│   │   └── errors/              # erros do assunto configuração (InvalidEnvironmentError)
+│   └── shared/                  # código compartilhado entre módulos
+│       ├── shared.module.ts     # exporta PrismaService, MEDIATOR e ERROR_REPORTER
+│       ├── application/         # portas (interfaces e tokens de injeção)
+│       │   ├── mediator/        # Mediator e o mapa de eventos MediatorEvents
+│       │   └── monitoring/      # ErrorReporter
+│       └── infrastructure/      # implementações das portas
+│           ├── database/        # PrismaService
+│           │   └── generated/   # Prisma Client gerado (fora do git)
+│           ├── mediator/        # InProcessMediator
+│           └── monitoring/      # LoggerErrorReporter
 ├── test/                        # testes, fora do src/ (o caminho dentro espelha o src/)
-│   ├── unit/                    # unitários (ex.: unit/config/env.spec.ts)
+│   ├── fakes/                   # fakes compartilhados (ex.: fakes/shared/fake-mediator.ts)
+│   ├── unit/                    # unitários (ex.: unit/configuration/env.spec.ts)
 │   ├── integration/             # integração com infraestrutura real
 │   └── e2e/                     # ponta a ponta, via HTTP
 ├── prisma/
@@ -356,13 +457,13 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 
 O build gera a pasta `build/`, ignorada pelo git.
 
-**Erros ficam junto do assunto a que pertencem**, numa pasta `errors/`, com um arquivo por erro no formato `<nome>.error.ts`. Por exemplo, `src/config/errors/invalid-environment.error.ts`. Cada módulo novo terá a sua (`src/<módulo>/errors/`).
+**Erros ficam junto do assunto a que pertencem**, numa pasta `errors/`, com um arquivo por erro no formato `<nome>.error.ts`. Por exemplo, `src/configuration/errors/invalid-environment.error.ts`. Cada módulo novo terá a sua (`src/<módulo>/errors/`).
 
 O projeto é **ESM** (`"type": "module"`): imports terminam em `.js` mesmo apontando para um arquivo `.ts`. Prefira o alias `@/` a caminhos relativos longos:
 
 ```ts
-import { PrismaService } from '@/shared/frameworks-drivers/database/prisma.service.js'; // ✅
-import { PrismaService } from '../../shared/frameworks-drivers/database/prisma.service.js'; // evite
+import { PrismaService } from '@/shared/infrastructure/database/prisma.service.js'; // ✅
+import { PrismaService } from '../../shared/infrastructure/database/prisma.service.js'; // evite
 ```
 
 ---

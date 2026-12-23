@@ -1,8 +1,16 @@
 import { Module } from '@nestjs/common';
-import { PrismaService } from './frameworks-drivers/database/prisma.service.js';
+import { MEDIATOR } from './application/mediator/mediator.interface.js';
+import { ERROR_REPORTER } from './application/monitoring/error-reporter.interface.js';
+import { PrismaService } from './infrastructure/database/prisma.service.js';
+import { InProcessMediator } from './infrastructure/mediator/in-process-mediator.adapter.js';
+import { LoggerErrorReporter } from './infrastructure/monitoring/logger-error-reporter.adapter.js';
 
 @Module({
-  providers: [PrismaService],
-  exports: [PrismaService],
+  providers: [
+    PrismaService,
+    { provide: ERROR_REPORTER, useClass: LoggerErrorReporter },
+    { provide: MEDIATOR, useClass: InProcessMediator },
+  ],
+  exports: [PrismaService, ERROR_REPORTER, MEDIATOR],
 })
 export class SharedModule {}

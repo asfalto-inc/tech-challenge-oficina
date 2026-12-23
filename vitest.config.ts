@@ -30,8 +30,6 @@ export default defineConfig({
           name: 'e2e',
           include: ['test/e2e/**/*.e2e-spec.ts'],
           testTimeout: 20_000,
-          // O AppModule valida o ambiente ao ser importado: estas variáveis valem por cima
-          // do .env, para o e2e rodar igual em qualquer máquina, até sem .env.
           env: {
             NODE_ENV: 'test',
             DATABASE_URL: 'postgresql://oficina:oficina@localhost:5436/oficina',
@@ -48,7 +46,7 @@ export default defineConfig({
       reportsDirectory: './coverage',
       include: ['src/**/*.ts'],
       exclude: [
-        'src/generated/**',
+        'src/shared/infrastructure/database/generated/**',
         'src/**/*.module.ts',
         'src/**/*.interface.ts',
         'src/**/index.ts',

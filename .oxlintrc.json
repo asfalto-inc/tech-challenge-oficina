@@ -23,7 +23,7 @@
     "dist",
     "build",
     "coverage",
-    "src/generated"
+    "src/shared/infrastructure/database/generated"
   ],
   "rules": {
     "constructor-super": "error",

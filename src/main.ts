@@ -1,6 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule, ObserveInstrument } from './app.module.js';
-import { setupSwagger } from './swagger.js';
+import { setupSwagger } from './configuration/swagger.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {

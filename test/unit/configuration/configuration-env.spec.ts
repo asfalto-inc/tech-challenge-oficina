@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import configurationEnv from '@/config/configuration-env.js';
+import configurationEnv from '@/configuration/configuration-env.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();

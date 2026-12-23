@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
-import { CONFIG_MODULE_OPTIONS } from './config/config-module-options.js';
+import { CONFIG_MODULE_OPTIONS } from './configuration/config-module-options.js';
 import { SharedModule } from './shared/shared.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { validate } from '@/config/env.js';
-import { InvalidEnvironmentError } from '@/config/errors/invalid-environment.error.js';
+import { validate } from '@/configuration/env.js';
+import { InvalidEnvironmentError } from '@/configuration/errors/invalid-environment.error.js';
 
 const VALID_CONFIG = {
   NODE_ENV: 'development',
