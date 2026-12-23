@@ -113,7 +113,7 @@ Se o `pnpm validate` terminar sem erro e a API subir, o ambiente está pronto.
 
 **VS Code:** ao abrir o projeto, aceite as extensões recomendadas (`.vscode/extensions.json`):
 
-- **Oxc** (`oxc.oxc-vscode`): mostra os erros do oxlint enquanto você digita. A extensão do ESLint **não** lê o `.oxlintrc.json`.
+- **ESLint** (`dbaeumer.vscode-eslint`): mostra os erros de lint enquanto você digita, lendo o `eslint.config.mjs`.
 - **Prettier** (`esbenp.prettier-vscode`): formata ao salvar, como configurado em `.vscode/settings.json`.
 
 ### Rodando a aplicação
@@ -401,7 +401,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 ├── mise.toml                    # versões de Node e pnpm + atalhos de tarefas
 ├── package.json                 # dependências e scripts
 ├── pnpm-workspace.yaml          # configurações do pnpm (overrides de segurança)
-├── .oxlintrc.json               # regras de lint
+├── eslint.config.mjs            # regras de lint
 ├── .prettierrc                  # regras de formatação
 ├── .commitlintrc                # regras de mensagem de commit
 ├── .editorconfig                # padrões de editor
@@ -467,20 +467,20 @@ Todo código que entra no repositório passa pelas mesmas verificações, na má
 
 ### Ferramentas
 
-| Ferramenta                                                | Papel                                                                                  | Configuração                      |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
-| [mise](https://mise.jdx.dev)                              | Fixa as versões de Node (26.15.1) e pnpm (12.30.1) e oferece atalhos de tarefas        | `mise.toml`                       |
-| [oxlint](https://oxc.rs/docs/guide/usage/linter)          | Linter (encontra bugs e más práticas). Escrito em Rust, muito mais rápido que o ESLint | `.oxlintrc.json`                  |
-| [Prettier](https://prettier.io)                           | Formatador (aspas, vírgulas, quebras de linha)                                         | `.prettierrc`                     |
-| [EditorConfig](https://editorconfig.org)                  | Indentação, charset e fim de linha em qualquer editor                                  | `.editorconfig`                   |
-| TypeScript (`tsc`)                                        | Checagem de tipos sem gerar build                                                      | `tsconfig.json`                   |
-| [Vitest](https://vitest.dev)                              | Testes unitários, de integração e end-to-end                                           | `vitest.config.ts`                |
-| `pnpm audit`                                              | Procura vulnerabilidades conhecidas nas dependências                                   | `pnpm-workspace.yaml` (overrides) |
-| [Husky](https://typicode.github.io/husky)                 | Executa as verificações nos hooks do git                                               | `.husky/`                         |
-| [lint-staged](https://github.com/lint-staged/lint-staged) | Formata só os arquivos que estão no commit                                             | `package.json` → `lint-staged`    |
-| [commitlint](https://commitlint.js.org)                   | Valida a mensagem do commit (Conventional Commits)                                     | `.commitlintrc`                   |
+| Ferramenta                                                                       | Papel                                                                           | Configuração                      |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------- |
+| [mise](https://mise.jdx.dev)                                                     | Fixa as versões de Node (26.15.1) e pnpm (12.30.1) e oferece atalhos de tarefas | `mise.toml`                       |
+| [ESLint](https://eslint.org) + [typescript-eslint](https://typescript-eslint.io) | Linter (encontra bugs e más práticas)                                           | `eslint.config.mjs`               |
+| [Prettier](https://prettier.io)                                                  | Formatador (aspas, vírgulas, quebras de linha)                                  | `.prettierrc`                     |
+| [EditorConfig](https://editorconfig.org)                                         | Indentação, charset e fim de linha em qualquer editor                           | `.editorconfig`                   |
+| TypeScript (`tsc`)                                                               | Checagem de tipos sem gerar build                                               | `tsconfig.json`                   |
+| [Vitest](https://vitest.dev)                                                     | Testes unitários, de integração e end-to-end                                    | `vitest.config.ts`                |
+| `pnpm audit`                                                                     | Procura vulnerabilidades conhecidas nas dependências                            | `pnpm-workspace.yaml` (overrides) |
+| [Husky](https://typicode.github.io/husky)                                        | Executa as verificações nos hooks do git                                        | `.husky/`                         |
+| [lint-staged](https://github.com/lint-staged/lint-staged)                        | Formata só os arquivos que estão no commit                                      | `package.json` → `lint-staged`    |
+| [commitlint](https://commitlint.js.org)                                          | Valida a mensagem do commit (Conventional Commits)                              | `.commitlintrc`                   |
 
-O oxlint usa o modo **type-aware**, ou seja, regras que dependem dos tipos do TypeScript (por exemplo, detectar uma condição que é sempre verdadeira). Esse modo é fornecido pelo pacote `oxlint-tsgolint`.
+O ESLint usa as regras **com checagem de tipos** do typescript-eslint, ou seja, regras que dependem dos tipos do TypeScript (por exemplo, detectar uma condição que é sempre verdadeira). Os tipos vêm do `tsconfig.json`, pelo `projectService`.
 
 ### Preparando o ambiente
 
@@ -492,8 +492,8 @@ Cada comando existe como script do `package.json` e como task do mise. Os dois f
 
 | pnpm                    | mise                        | O que faz                                                                                    |
 | ----------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
-| `pnpm lint`             | `mise run lint`             | Roda o oxlint em `src/` e `test/`. Falha com qualquer erro **ou aviso** (`--max-warnings=0`) |
-| `pnpm lint:fix`         | `mise run lint:fix`         | Corrige automaticamente o que o oxlint souber corrigir                                       |
+| `pnpm lint`             | `mise run lint`             | Roda o ESLint em `src/` e `test/`. Falha com qualquer erro **ou aviso** (`--max-warnings=0`) |
+| `pnpm lint:fix`         | `mise run lint:fix`         | Corrige automaticamente o que o ESLint souber corrigir                                       |
 | `pnpm format`           | `mise run format`           | Formata `src/` e `test/` com o Prettier                                                      |
 | `pnpm format:check`     | `mise run format:check`     | Confere a formatação sem alterar arquivos                                                    |
 | `pnpm typecheck`        | `mise run typecheck`        | Checa os tipos (`tsc --noEmit`)                                                              |
@@ -511,7 +511,7 @@ Para listar as tasks do mise com descrição: `mise tasks`.
 
 | Momento                                     | O que roda                           | Quem dispara             |
 | ------------------------------------------- | ------------------------------------ | ------------------------ |
-| Enquanto você digita                        | oxlint (erros sublinhados no editor) | Extensão Oxc             |
+| Enquanto você digita                        | ESLint (erros sublinhados no editor) | Extensão ESLint          |
 | Ao salvar o arquivo                         | Prettier                             | VS Code (`formatOnSave`) |
 | Quando você quiser                          | Qualquer comando da tabela acima     | Você                     |
 | `git commit`, antes de criar o commit       | lint-staged + `pnpm validate`        | Hook `pre-commit`        |
@@ -528,7 +528,7 @@ git commit -m "feat: cria cadastro de clientes"
 │   ├─ 1. pnpm exec lint-staged   → Prettier nos .ts em stage de src/ e test/
 │   │                               (os arquivos formatados voltam ao stage sozinhos)
 │   └─ 2. pnpm validate
-│        ├─ pnpm lint             → oxlint, zero erros e zero avisos
+│        ├─ pnpm lint             → ESLint, zero erros e zero avisos
 │        ├─ pnpm typecheck        → tsc --noEmit
 │        ├─ pnpm test:all         → testes unitários, de integração e e2e
 │        └─ pnpm audit:deps       → nenhuma vulnerabilidade alta ou crítica
@@ -544,9 +544,11 @@ As etapas do `validate` rodam em sequência e param na primeira falha.
 ```
 $ git commit -m "feat: calcula total da ordem de serviço"
 ✔ Running tasks for staged files...
-$ oxlint src/ test/ --max-warnings=0
-src/ordem/ordem.service.ts:12:5: error eslint(no-console): Unexpected console statement.
-src/ordem/ordem.service.ts:18:7: error typescript(strict-boolean-expressions): Unexpected number value in conditional. A number can be falsy (0, NaN) or truthy.
+$ eslint src/ test/ --max-warnings=0
+
+src/ordem/ordem.service.ts
+  12:5  error  Unexpected console statement  no-console
+  18:7  error  Unexpected number value in conditional. An explicit zero/NaN check is required  @typescript-eslint/strict-boolean-expressions
 husky - pre-commit script failed (code 1)
 ```
 
@@ -604,7 +606,7 @@ git commit -m "docs: documenta fluxo de qualidade de código no README"
 
 ### Regras de lint habilitadas
 
-A configuração fica em `.oxlintrc.json` e reproduz o padrão já usado em outros projetos do time (que usavam ESLint), agora rodando no oxlint.
+A configuração fica em `eslint.config.mjs` e reproduz o padrão já usado em outros projetos do time (o mesmo do lusiana-estoque).
 
 #### Conjuntos base
 
@@ -623,21 +625,22 @@ A configuração fica em `.oxlintrc.json` e reproduz o padrão já usado em outr
 
 > **Atenção:** como o `pnpm lint` roda com `--max-warnings=0`, regras marcadas como **aviso** também barram o commit. A diferença para **erro** é só como aparecem no editor.
 
-| Regra                                        | Nível     | Por quê                                                                                |
-| -------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
-| `no-console`                                 | erro      | Logs devem passar pelo `Logger` do Nest, que tem nível, contexto e formato padronizado |
-| `typescript/no-explicit-any`                 | erro      | `any` desliga o TypeScript. Use `unknown` e faça a checagem do tipo                    |
-| `typescript/strict-boolean-expressions`      | erro      | Condições precisam ser explícitas (detalhes abaixo)                                    |
-| `typescript/no-unnecessary-condition`        | erro      | Pega condições que sempre dão o mesmo resultado                                        |
-| `no-useless-assignment`                      | erro      | Valor atribuído que nunca é lido                                                       |
-| `curly` (`all`)                              | erro      | Todo `if`, `else`, `for` e `while` com chaves, mesmo de uma linha                      |
-| `@stylistic/padding-line-between-statements` | erro      | Linha em branco antes de todo `return` e depois de todo bloco `if`                     |
-| `typescript/no-unsafe-argument`              | aviso     | Passar um valor `any` como argumento tipado                                            |
-| `typescript/no-unsafe-call`                  | aviso     | Chamar como função um valor `any`                                                      |
-| `typescript/no-unsafe-member-access`         | aviso     | Acessar propriedade de um valor `any`                                                  |
-| `no-unused-vars`                             | aviso     | Variável ou parâmetro não usado. Prefixe com `_` para ignorar de propósito (`_req`)    |
-| `typescript/no-floating-promises`            | desligada | Segue o padrão do time. Ainda assim, **sempre use `await`** ou trate a Promise         |
-| `typescript/no-unsafe-assignment`            | desligada | Gerava ruído demais com tipos de bibliotecas                                           |
+| Regra                                           | Nível     | Por quê                                                                                                                                                                                      |
+| ----------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no-console`                                    | erro      | Logs devem passar pelo `Logger` do Nest, que tem nível, contexto e formato padronizado                                                                                                       |
+| `@typescript-eslint/no-explicit-any`            | erro      | `any` desliga o TypeScript. Use `unknown` e faça a checagem do tipo                                                                                                                          |
+| `@typescript-eslint/strict-boolean-expressions` | erro      | Condições precisam ser explícitas (detalhes abaixo)                                                                                                                                          |
+| `@typescript-eslint/no-unnecessary-condition`   | erro      | Pega condições que sempre dão o mesmo resultado                                                                                                                                              |
+| `@typescript-eslint/no-empty-object-type`       | erro      | Interface vazia aceita qualquer valor. Liberada só para `MediatorEvents` e `QueueMessages` (`allowWithName`), que ficam vazias de propósito para cada módulo acrescentar os próprios eventos |
+| `no-useless-assignment`                         | erro      | Valor atribuído que nunca é lido                                                                                                                                                             |
+| `curly` (`all`)                                 | erro      | Todo `if`, `else`, `for` e `while` com chaves, mesmo de uma linha                                                                                                                            |
+| `@stylistic/padding-line-between-statements`    | erro      | Linha em branco antes de todo `return` e depois de todo bloco `if`                                                                                                                           |
+| `@typescript-eslint/no-unsafe-argument`         | aviso     | Passar um valor `any` como argumento tipado                                                                                                                                                  |
+| `@typescript-eslint/no-unsafe-call`             | aviso     | Chamar como função um valor `any`                                                                                                                                                            |
+| `@typescript-eslint/no-unsafe-member-access`    | aviso     | Acessar propriedade de um valor `any`                                                                                                                                                        |
+| `@typescript-eslint/no-unused-vars`             | aviso     | Variável ou parâmetro não usado. Prefixe com `_` para ignorar de propósito (`_req`)                                                                                                          |
+| `@typescript-eslint/no-floating-promises`       | desligada | Segue o padrão do time. Ainda assim, **sempre use `await`** ou trate a Promise                                                                                                               |
+| `@typescript-eslint/no-unsafe-assignment`       | desligada | Gerava ruído demais com tipos de bibliotecas                                                                                                                                                 |
 
 **Exemplos:**
 
@@ -691,12 +694,12 @@ return total; // ✅
 | `allowNullableObject`  | `true`  | `if (cliente)` permitido para `Cliente \| null`                     |
 | `allowNullableBoolean` | `true`  | `if (ativo)` permitido para `boolean \| undefined`                  |
 
-**Sobre o plugin `@stylistic`:** o oxlint não tem a regra `padding-line-between-statements` nativa. Ela é carregada do próprio plugin do ESLint pelo recurso de plugins JS do oxlint (`jsPlugins` no `.oxlintrc.json`). Por isso o pacote `@stylistic/eslint-plugin` fica nas dependências, mesmo sem ESLint no projeto.
+**Sobre o Prettier e o `@stylistic`:** o `eslint-config-prettier` desliga as regras do ESLint que brigariam com o Prettier. A `curly` e a `padding-line-between-statements` (do plugin `@stylistic/eslint-plugin`) vêm depois dele, de propósito: com essas opções elas não conflitam com o Prettier.
 
 **Desligando uma regra pontualmente:** evite. Se for realmente necessário, desligue só na linha e explique o motivo:
 
 ```ts
-// oxlint-disable-next-line typescript/no-explicit-any -- biblioteca X não exporta os tipos
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- biblioteca X não exporta os tipos
 const payload: any = lib.parse(raw);
 ```
 
@@ -714,7 +717,7 @@ const payload: any = lib.parse(raw);
 | `arrowParens`   | `always` | Parênteses sempre em arrow functions: `(x) => x`                                     |
 | `endOfLine`     | `lf`     | Fim de linha Unix, igual em Linux, macOS e Windows (reforçado pelo `.gitattributes`) |
 
-O Prettier cuida da forma, e o oxlint cuida do conteúdo. As regras de lint escolhidas não conflitam com o Prettier.
+O Prettier cuida da forma, e o ESLint cuida do conteúdo. As regras de lint escolhidas não conflitam com o Prettier.
 
 ### Auditoria de dependências
 
@@ -736,8 +739,8 @@ Cada override deve ter um comentário dizendo de onde vem, e deve ser removido q
 - **Use `pnpm lint:fix` e `pnpm format` primeiro.** Muita coisa se corrige sozinha. Depois revise o diff, porque correção automática também é mudança de código.
 - **Commits pequenos e com um único assunto.** O pre-commit fica rápido e a mensagem fica fácil de escrever.
 - **Não use `git commit --no-verify`.** Ele pula todos os hooks. Se uma verificação está atrapalhando, o problema é a verificação ou o código: discuta com o time e ajuste a regra.
-- **Não desligue regras para "passar".** Se uma regra não faz sentido para o projeto, mude no `.oxlintrc.json` com o time, e não com `oxlint-disable` espalhado pelo código.
-- **Mantenha a extensão Oxc ativa.** Corrigir enquanto escreve é mais barato que corrigir no commit.
+- **Não desligue regras para "passar".** Se uma regra não faz sentido para o projeto, mude no `eslint.config.mjs` com o time, e não com `eslint-disable` espalhado pelo código.
+- **Mantenha a extensão do ESLint ativa.** Corrigir enquanto escreve é mais barato que corrigir no commit.
 - **Ao adicionar uma dependência**, rode `pnpm audit:deps` na hora: é mais fácil trocar de biblioteca antes de usá-la no código.
 
 ### Problemas comuns

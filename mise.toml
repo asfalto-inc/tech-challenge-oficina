@@ -6,11 +6,11 @@ pnpm = "12.30.1"
 # Uso: mise run <task>  (ex.: mise run lint). Liste todas com: mise tasks
 
 [tasks.lint]
-description = "Roda o oxlint em src/ e test/ (falha com qualquer aviso)"
+description = "Roda o ESLint em src/ e test/ (falha com qualquer aviso)"
 run = "pnpm lint"
 
 [tasks."lint:fix"]
-description = "Corrige automaticamente o que o oxlint souber corrigir"
+description = "Corrige automaticamente o que o ESLint souber corrigir"
 run = "pnpm lint:fix"
 
 [tasks.format]
