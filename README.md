@@ -11,7 +11,7 @@ Tech challenge da primeira fase da Postech da FIAP.
   - [Rodando a aplicação](#rodando-a-aplicação)
   - [Banco de dados: Postgres e Prisma](#banco-de-dados-postgres-e-prisma)
   - [Documentação da API: Swagger](#documentação-da-api-swagger)
-  - [Comunicação entre módulos: Mediator](#comunicação-entre-módulos-mediator)
+  - [Comunicação entre módulos: Mediator e Queue](#comunicação-entre-módulos-mediator-e-queue)
   - [Testes](#testes)
   - [Variáveis de ambiente](#variáveis-de-ambiente)
   - [Estrutura atual](#estrutura-atual)
@@ -202,97 +202,43 @@ A documentação OpenAPI é gerada a partir dos controllers pelo `@nestjs/swagge
 
 Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedResponse()` ou `@ApiResponse({ status, description })`. DTOs com class-validator precisam de `@ApiProperty()` nos campos. Schemas Zod 4.2+ usados com `@Body({ schema })` aparecem sem configuração extra.
 
-### Comunicação entre módulos: Mediator
+### Comunicação entre módulos: Mediator e Queue
 
-Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretamente: ele **notifica um evento**, e quem tiver interesse **se inscreve** nele. É o Mediator (barramento de comunicação em memória): quem publica não conhece quem escuta. Existe **um só** para a aplicação inteira, exportado pelo `SharedModule`.
+Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretamente. São duas peças, no mesmo desenho do lusiana-estoque, cada uma com **uma só** instância para a aplicação inteira, exportada pelo `SharedModule`:
 
-| Arquivo                                                                     | Papel                                                                                                                    |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `src/shared/application/mediator/mediator.interface.ts`                     | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de eventos `MediatorEvents`            |
-| `src/shared/frameworks-drivers/mediator/in-process-mediator.adapter.ts`     | `InProcessMediator`: a implementação em memória, no mesmo processo                                                       |
-| `src/shared/application/monitoring/error-reporter.interface.ts`             | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                       |
-| `src/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.ts` | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta) |
-| `test/fakes/shared/fake-mediator.ts`                                        | `FakeMediator`: guarda em `notified` os eventos notificados, para os testes dos casos de uso                             |
+- o **Mediator** acorda: o caso de uso avisa que salvou algo, e o relay do outbox do próprio módulo acorda para entregar;
+- a **Queue** entrega: o relay publica a mensagem, e os módulos interessados a consomem.
 
-**Como o `InProcessMediator` se comporta:**
+| Arquivo                                                                     | Papel                                                                                                                                   |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/application/mediator/mediator.interface.ts`                     | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de avisos `MediatorEvents`                            |
+| `src/shared/frameworks-drivers/mediator/in-process-mediator.adapter.ts`     | `InProcessMediator`: a implementação em memória, no mesmo processo                                                                      |
+| `src/shared/application/queue/queue.interface.ts`                           | A porta: `Queue` (`publish`, `consume`), o token `QUEUE` e o mapa de mensagens `QueueMessages`                                          |
+| `src/shared/frameworks-drivers/queue/in-memory-queue.adapter.ts`            | `InMemoryQueue`: a implementação em memória (troque por RabbitMQ ou SQS sem mexer em quem usa a porta)                                  |
+| `src/shared/frameworks-drivers/queue/errors/queue-delivery-failed.error.ts` | `QueueDeliveryFailedError`: a rejeição do `publish` quando algum consumidor falha, com a lista dos erros em `errors`                    |
+| `src/shared/application/monitoring/error-reporter.interface.ts`             | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                                      |
+| `src/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.ts` | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta)                |
+| `test/fakes/shared/fake-mediator.ts` e `test/fakes/shared/fake-queue.ts`    | `FakeMediator` guarda em `notified` o que foi notificado; `FakeQueue` guarda em `published` o que foi publicado e tem `failNextPublish` |
 
-- Chama todos os handlers do evento, na ordem em que se inscreveram.
-- **Não espera** handler assíncrono: o `notifyAll` volta na hora e o próximo handler é chamado em seguida.
-- Um handler que lança erro (ou cuja Promise rejeita) **não derruba os outros nem quem notificou**: o erro vai para o `ErrorReporter`.
-- Notificar um evento sem nenhum inscrito não é erro.
+**Como cada uma se comporta:**
 
-**1. Declarar os eventos do módulo.** O `MediatorEvents` é vazio no shared; cada módulo acrescenta os seus por declaration merging, na pasta `integration-events/`. O nome segue `<módulo>.<fato no passado>`, e o payload é um DTO só com valores simples (string, number, boolean), porque quem consome não pode ler o schema de outro módulo:
+| Método               | Comportamento                                                                                                                                                                              | Quem usa                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `mediator.notifyAll` | **Não espera** os handlers. Um handler que lança erro (ou cuja Promise rejeita) não derruba os outros nem quem notificou: o erro vai para o `ErrorReporter`, com o nome do evento          | O caso de uso, depois do `save`, só para acordar o relay do outbox       |
+| `queue.publish`      | **Espera** todos os consumidores da exchange. Se algum falhar, entrega aos outros mesmo assim e rejeita com `QueueDeliveryFailedError`. Cada um recebe uma **cópia congelada** da mensagem | Só o relay do outbox, que mantém a linha pendente quando a entrega falha |
+| `queue.consume`      | Inscreve um consumidor numa fila `<exchange>:<consumidor>`, por exemplo `work-orders.service-estimate-approved:stock`                                                                      | Os módulos que reagem ao evento                                          |
 
-```ts
-// src/modules/work-orders/integration-events/work-orders.events.ts
-declare module '@/shared/application/mediator/mediator.interface.js' {
-  interface MediatorEvents {
-    'work-orders.service-estimate-approved': {
-      workOrderId: string;
-      reservationId: string;
-    };
-    'work-orders.service-estimate-rejected': {
-      workOrderId: string;
-      reservationId: string;
-    };
-  }
-}
+Nos dois, os handlers são chamados na ordem em que se inscreveram, e um evento sem nenhum inscrito não é erro.
 
-export {};
-```
+**Como usar.** Eventos entre módulos **sempre** passam pelo outbox do módulo que publica, como decidido no [C4 - Componentes](https://architeturefiap.atlassian.net/wiki/spaces/TC/pages/360449/C4+-+Componentes). O passo a passo completo está no guia [docs/comunicacao-entre-modulos.md](docs/comunicacao-entre-modulos.md): quando usar evento ou interface pública, como declarar o evento, gravar no outbox, o relay e o consumidor idempotente com a versão do agregado, os cenários de falha e os testes obrigatórios. Em resumo:
 
-A partir daí, o compilador recusa nome de evento que não existe e payload com campo errado.
-
-**2. Notificar.** Injete pela porta, nunca pela classe:
-
-```ts
-@Injectable()
-export class ApproveServiceEstimateUseCase {
-  constructor(@Inject(MEDIATOR) private readonly mediator: Mediator) {}
-
-  async execute(workOrderId: string): Promise<void> {
-    // ...aprova o orçamento, salva e obtém o reservationId da reserva...
-
-    this.mediator.notifyAll('work-orders.service-estimate-approved', {
-      workOrderId,
-      reservationId,
-    });
-  }
-}
-```
-
-**3. Escutar.** O módulo interessado se inscreve quando a aplicação sobe:
-
-```ts
-@Injectable()
-export class StockEventsSubscriber implements OnApplicationBootstrap {
-  constructor(
-    @Inject(MEDIATOR) private readonly mediator: Mediator,
-    private readonly confirmReservation: ConfirmReservationUseCase,
-  ) {}
-
-  onApplicationBootstrap(): void {
-    this.mediator.registerHandler(
-      'work-orders.service-estimate-approved',
-      ({ reservationId }) => this.confirmReservation.execute(reservationId),
-    );
-  }
-}
-```
-
-**4. Testar.** No teste do caso de uso, use o `FakeMediator` e confira o que foi notificado:
-
-```ts
-expect(mediator.notified).toEqual([
-  {
-    eventName: 'work-orders.service-estimate-approved',
-    payload: { workOrderId, reservationId },
-  },
-]);
-```
+1. Cada módulo declara os próprios eventos no `MediatorEvents` (o aviso) e no `QueueMessages` (a mensagem), na pasta `integration-events/`. O compilador passa a recusar nome de evento e conteúdo errados.
+2. O repositório grava o evento no outbox, na mesma transação da mudança. Depois do `save`, o caso de uso chama o `notifyAll` só para acordar o relay.
+3. O relay (acordado pelo Mediator ou pelo `@Interval`) lê o outbox, entrega com o `queue.publish` e só marca a linha como processada se todos os consumidores aceitarem.
+4. O consumidor é idempotente: ignora versão do agregado já aplicada e grava com update condicional.
 
 > [!IMPORTANT]
-> O `InProcessMediator` entrega na memória: se a aplicação cair depois do `notifyAll`, o evento se perde. Para o que não pode se perder (baixa no estoque, criação de acesso), o caminho previsto é o **outbox**: o caso de uso grava o evento no outbox do próprio schema, na mesma transação da mudança, e o Mediator só acorda quem processa o outbox. É o que vai entrar junto com o primeiro módulo.
+> Hoje só o Mediator e a Queue existem. A tabela de outbox e o relay entram junto com o primeiro módulo que publicar um evento. Até lá, não publique na Queue direto de um caso de uso: ela entrega só na memória, e se a aplicação cair o evento some.
 
 ### Testes
 
@@ -325,13 +271,14 @@ Outros comandos:
 
 Testes que existem hoje:
 
-| Arquivo                                                                                | O que garante                                                                                                                      |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `test/unit/configuration/env.spec.ts`                                                  | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                              |
-| `test/unit/configuration/configuration-env.spec.ts`                                    | O agrupamento das variáveis por assunto (`app`, `database`)                                                                        |
-| `test/unit/shared/frameworks-drivers/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, não esperar handler assíncrono e erro de um handler não afetar os outros |
-| `test/unit/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger (mensagem e stack de um `Error`, ou o valor legível)                                                 |
-| `test/e2e/app.e2e-spec.ts`                                                             | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                |
+| Arquivo                                                                                | O que garante                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/unit/configuration/env.spec.ts`                                                  | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                                                                                         |
+| `test/unit/configuration/configuration-env.spec.ts`                                    | O agrupamento das variáveis por assunto (`app`, `database`)                                                                                                                                   |
+| `test/unit/shared/frameworks-drivers/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, `notifyAll` sem esperar e reportando o erro (síncrono ou da Promise) com o nome do evento                                           |
+| `test/unit/shared/frameworks-drivers/queue/in-memory-queue.adapter.spec.ts`            | A Queue: entrega a todas as filas da exchange esperando cada uma, isolamento entre exchanges, rejeição com os erros de todos os consumidores, mensagem congelada sem congelar a do publicador |
+| `test/unit/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger: mensagem e stack de um `Error` (ou o valor legível), com o contexto no fim                                                                                     |
+| `test/e2e/app.e2e-spec.ts`                                                             | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                                                                           |
 
 Exemplo de teste unitário, em `test/unit/configuration/configuration-env.spec.ts`:
 
@@ -423,20 +370,25 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │   ├── modules/                 # um módulo por contexto delimitado (ver abaixo)
 │   │   └── authenticate/        # estrutura de exemplo, ainda sem código
 │   └── shared/                  # código compartilhado entre módulos
-│       ├── shared.module.ts     # exporta PrismaService, MEDIATOR e ERROR_REPORTER
+│       ├── shared.module.ts     # exporta PrismaService, MEDIATOR, QUEUE e ERROR_REPORTER
 │       ├── application/         # portas (interfaces e tokens de injeção)
-│       │   ├── mediator/        # Mediator e o mapa de eventos MediatorEvents
+│       │   ├── mediator/        # Mediator, o mapa de avisos MediatorEvents
+│       │   ├── queue/           # Queue, o mapa de mensagens QueueMessages
 │       │   └── monitoring/      # ErrorReporter
 │       └── frameworks-drivers/  # implementações das portas
 │           ├── database/        # PrismaService
 │           │   └── generated/   # Prisma Client gerado (fora do git)
 │           ├── mediator/        # InProcessMediator
+│           ├── queue/           # InMemoryQueue
+│           │   └── errors/      # QueueDeliveryFailedError
 │           └── monitoring/      # LoggerErrorReporter
 ├── test/                        # testes, fora do src/ (o caminho dentro espelha o src/)
-│   ├── fakes/                   # fakes compartilhados (ex.: fakes/shared/fake-mediator.ts)
+│   ├── fakes/                   # fakes compartilhados (ex.: fakes/shared/fake-queue.ts)
 │   ├── unit/                    # unitários (ex.: unit/modules/authenticate/domain/)
 │   ├── integration/             # integração com infraestrutura real
 │   └── e2e/                     # ponta a ponta, via HTTP
+├── docs/
+│   └── comunicacao-entre-modulos.md  # guia: eventos, outbox e consumidor idempotente
 ├── prisma/
 │   └── schema.prisma            # schema do banco (ainda sem models)
 ├── docker/
@@ -445,6 +397,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 ├── .env.example                 # modelo das variáveis de ambiente
 ├── .husky/                      # hooks do git (pre-commit, commit-msg)
 ├── .vscode/                     # configurações e extensões recomendadas do VS Code
+├── CLAUDE.md                    # instruções para o Claude Code (aponta para os guias)
 ├── mise.toml                    # versões de Node e pnpm + atalhos de tarefas
 ├── package.json                 # dependências e scripts
 ├── pnpm-workspace.yaml          # configurações do pnpm (overrides de segurança)
@@ -486,7 +439,7 @@ test/integration/modules/<módulo>/   # frameworks-drivers/, com Postgres real
 test/e2e/modules/<módulo>/           # as rotas do módulo via HTTP
 ```
 
-As dependências apontam para dentro: `frameworks-drivers` → `interface-adapters` → `application` → `domain`. O `domain` não depende de nada (nem de Nest, nem de Prisma), e o caso de uso conhece só as portas e os DTOs dele. Um módulo nunca importa classes de outro módulo: a comunicação é pela interface pública ou por evento.
+As dependências apontam para dentro: `frameworks-drivers` → `interface-adapters` → `application` → `domain`. O `domain` não depende de nada (nem de Nest, nem de Prisma), e o caso de uso conhece só as portas e os DTOs dele. Um módulo nunca importa classes de outro módulo: a comunicação é pela interface pública ou por evento, como explica o guia [docs/comunicacao-entre-modulos.md](docs/comunicacao-entre-modulos.md).
 
 **Buscar dados devolve DTO, sem passar pela entidade.** Os casos de uso ficam todos em `use-cases/`, mas há dois tipos, e o que muda entre eles é a porta que usam:
 

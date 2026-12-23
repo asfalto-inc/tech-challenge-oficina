@@ -1,9 +1,12 @@
-import type { ErrorReporter } from '@/shared/application/monitoring/error-reporter.interface.js';
+import type {
+  ErrorContext,
+  ErrorReporter,
+} from '@/shared/application/monitoring/error-reporter.interface.js';
 
 export class FakeErrorReporter implements ErrorReporter {
-  reported: unknown[] = [];
+  reported: { error: unknown; context?: ErrorContext }[] = [];
 
-  report(error: unknown): void {
-    this.reported.push(error);
+  report(error: unknown, context?: ErrorContext): void {
+    this.reported.push(context === undefined ? { error } : { error, context });
   }
 }
