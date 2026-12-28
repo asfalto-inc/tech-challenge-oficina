@@ -21,7 +21,10 @@ describe('configurationEnv', () => {
     vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:4001');
     vi.stubEnv('PASSWORD_PEPPER', 'password-pepper');
     vi.stubEnv('EMAIL_FROM', 'Oficina <nao-responda@oficina.com.br>');
-    vi.stubEnv('AWS_REGION', 'us-east-1');
+    vi.stubEnv('SMTP_HOST', 'smtp.example.com');
+    vi.stubEnv('SMTP_PORT', '465');
+    vi.stubEnv('SMTP_USER', 'oficina@example.com');
+    vi.stubEnv('SMTP_PASSWORD', 'app-password');
 
     const configuration = configurationEnv();
 
@@ -44,7 +47,12 @@ describe('configurationEnv', () => {
       },
       email: {
         from: 'Oficina <nao-responda@oficina.com.br>',
-        region: 'us-east-1',
+        smtp: {
+          host: 'smtp.example.com',
+          port: 465,
+          user: 'oficina@example.com',
+          password: 'app-password',
+        },
       },
     });
   });
@@ -67,15 +75,17 @@ describe('configurationEnv', () => {
     { case: 'unset', value: undefined },
     { case: 'empty', value: '' },
   ])(
-    'should default the app port to 3000 and the database port to 5436 when they are $case',
+    'should default the app, database and SMTP ports when they are $case',
     ({ value }) => {
       vi.stubEnv('PORT', value);
       vi.stubEnv('POSTGRES_PORT', value);
+      vi.stubEnv('SMTP_PORT', value);
 
       const configuration = configurationEnv();
 
       expect(configuration.app.port).toBe(3000);
       expect(configuration.database.port).toBe(5436);
+      expect(configuration.email.smtp.port).toBe(587);
     },
   );
 });

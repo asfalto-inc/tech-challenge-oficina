@@ -8,7 +8,7 @@ const PASSWORD = 'strong-password-123';
 let sut: Argon2PasswordHasherAdapter;
 
 beforeEach(() => {
-  sut = _hasherWithPepper(PEPPER);
+  sut = hasherWithPepper(PEPPER);
 });
 
 describe('Argon2PasswordHasherAdapter', () => {
@@ -44,7 +44,7 @@ describe('Argon2PasswordHasherAdapter', () => {
 
   it('should reject the right password when the pepper is different', async () => {
     const passwordHash = await sut.hash(PASSWORD);
-    const hasherWithOtherPepper = _hasherWithPepper('q'.repeat(32));
+    const hasherWithOtherPepper = hasherWithPepper('q'.repeat(32));
 
     const matches = await hasherWithOtherPepper.verify(PASSWORD, passwordHash);
 
@@ -66,7 +66,7 @@ describe('Argon2PasswordHasherAdapter', () => {
   });
 });
 
-function _hasherWithPepper(pepper: string): Argon2PasswordHasherAdapter {
+function hasherWithPepper(pepper: string): Argon2PasswordHasherAdapter {
   return new Argon2PasswordHasherAdapter(
     new ConfigService({ auth: { passwordPepper: pepper } }),
   );

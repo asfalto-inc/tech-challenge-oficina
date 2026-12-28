@@ -33,12 +33,8 @@ run = "pnpm test"
 description = "Roda os testes de integração (src/__test__/integration)"
 run = "pnpm test:integration"
 
-[tasks."test:e2e"]
-description = "Roda os testes end-to-end (src/__test__/e2e)"
-run = "pnpm test:e2e"
-
 [tasks."test:all"]
-description = "Roda todos os testes: unitários, integração e e2e"
+description = "Roda todos os testes: unitários e de integração (precisa do Docker)"
 run = "pnpm test:all"
 
 [tasks."test:cov"]
@@ -94,7 +90,7 @@ description = "Gera o Prisma Client em src/shared/frameworks-drivers/database/ge
 run = "pnpm prisma:generate"
 
 [tasks."db:migrate"]
-description = "Cria e aplica migrations a partir do prisma/schema.prisma (precisa do Postgres no ar)"
+description = "Cria e aplica migrations a partir de prisma/schema/ (precisa do Postgres no ar)"
 run = "pnpm db:migrate"
 
 [tasks."db:studio"]

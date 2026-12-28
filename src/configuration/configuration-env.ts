@@ -17,7 +17,12 @@ export default () => ({
   },
   email: {
     from: process.env.EMAIL_FROM,
-    region: process.env.AWS_REGION,
+    smtp: {
+      host: process.env.SMTP_HOST,
+      port: _toNumber(process.env.SMTP_PORT, 587),
+      user: process.env.SMTP_USER,
+      password: process.env.SMTP_PASSWORD,
+    },
   },
 });
 

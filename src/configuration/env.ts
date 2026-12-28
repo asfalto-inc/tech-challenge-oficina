@@ -20,7 +20,10 @@ const envSchema = z.object({
   BETTER_AUTH_URL: z.url({ protocol: /^https?$/ }),
   PASSWORD_PEPPER: z.string().min(32),
   EMAIL_FROM: requiredString,
-  AWS_REGION: requiredString,
+  SMTP_HOST: requiredString,
+  SMTP_PORT: port.default(587),
+  SMTP_USER: requiredString,
+  SMTP_PASSWORD: requiredString,
 });
 
 export type Env = z.infer<typeof envSchema>;

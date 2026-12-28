@@ -1,10 +1,22 @@
 import { Logger } from '@nestjs/common';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest';
 import { LoggerErrorReporter } from '@/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.js';
 
 let sut: LoggerErrorReporter;
+let errorSpy: MockInstance;
 
 beforeEach(() => {
+  errorSpy = vi
+    .spyOn(Logger.prototype, 'error')
+    .mockImplementation(() => undefined);
   sut = new LoggerErrorReporter();
 });
 
@@ -14,9 +26,6 @@ afterEach(() => {
 
 describe('LoggerErrorReporter', () => {
   it('should log the message and the stack of an Error', () => {
-    const errorSpy = vi
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
     const failure = new Error('database is down');
 
     sut.report(failure);
@@ -28,10 +37,6 @@ describe('LoggerErrorReporter', () => {
   });
 
   it('should log a readable representation of a value that is not an Error', () => {
-    const errorSpy = vi
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
-
     sut.report({ code: 'TIMEOUT', attempts: 3 });
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(
@@ -40,9 +45,6 @@ describe('LoggerErrorReporter', () => {
   });
 
   it('should append the context to the message of an Error', () => {
-    const errorSpy = vi
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
     const failure = new Error('stock broke');
 
     sut.report(failure, { eventName: 'work-orders.service-estimate-approved' });
@@ -54,10 +56,6 @@ describe('LoggerErrorReporter', () => {
   });
 
   it('should append the context to a value that is not an Error', () => {
-    const errorSpy = vi
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
-
     sut.report('timeout', { attempt: 2 });
 
     expect(errorSpy).toHaveBeenCalledExactlyOnceWith(

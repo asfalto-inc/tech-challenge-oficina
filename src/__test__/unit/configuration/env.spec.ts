@@ -19,13 +19,17 @@ const VALID_CONFIG = {
   BETTER_AUTH_URL: 'http://localhost:4001',
   PASSWORD_PEPPER: PEPPER_32_CHARS,
   EMAIL_FROM: 'Oficina <nao-responda@oficina.com.br>',
-  AWS_REGION: 'us-east-1',
+  SMTP_HOST: 'smtp.example.com',
+  SMTP_PORT: '465',
+  SMTP_USER: 'oficina@example.com',
+  SMTP_PASSWORD: 'app-password',
 };
 
 const VALIDATED_CONFIG = {
   ...VALID_CONFIG,
   PORT: 4001,
   POSTGRES_PORT: 5499,
+  SMTP_PORT: 465,
 };
 
 describe('validate', () => {
@@ -46,7 +50,10 @@ describe('validate', () => {
       BETTER_AUTH_URL: 'http://localhost:4001',
       PASSWORD_PEPPER: PEPPER_32_CHARS,
       EMAIL_FROM: 'Oficina <nao-responda@oficina.com.br>',
-      AWS_REGION: 'us-east-1',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: 465,
+      SMTP_USER: 'oficina@example.com',
+      SMTP_PASSWORD: 'app-password',
     });
   });
 
@@ -62,7 +69,12 @@ describe('validate', () => {
     { case: 'absent', value: undefined },
     { case: 'empty', value: '' },
   ])('should default the ports when they are $case', ({ value }) => {
-    const config = { ...VALID_CONFIG, PORT: value, POSTGRES_PORT: value };
+    const config = {
+      ...VALID_CONFIG,
+      PORT: value,
+      POSTGRES_PORT: value,
+      SMTP_PORT: value,
+    };
 
     const validatedConfig = validate(config);
 
@@ -70,6 +82,7 @@ describe('validate', () => {
       ...VALIDATED_CONFIG,
       PORT: 3000,
       POSTGRES_PORT: 5436,
+      SMTP_PORT: 587,
     });
   });
 
@@ -102,12 +115,14 @@ describe('validate', () => {
     { variable: 'BETTER_AUTH_URL' },
     { variable: 'PASSWORD_PEPPER' },
     { variable: 'EMAIL_FROM' },
-    { variable: 'AWS_REGION' },
+    { variable: 'SMTP_HOST' },
+    { variable: 'SMTP_USER' },
+    { variable: 'SMTP_PASSWORD' },
   ])('should reject only $variable when it is missing', ({ variable }) => {
     const config = { ...VALID_CONFIG, [variable]: undefined };
 
     expect(() => validate(config)).toThrow(InvalidEnvironmentError);
-    expect(_failedVariables(config)).toEqual([variable]);
+    expect(failedVariablesOf(config)).toEqual([variable]);
   });
 
   it.each([
@@ -128,21 +143,25 @@ describe('validate', () => {
     { variable: 'BETTER_AUTH_URL', value: 'ftp://localhost:3000' },
     { variable: 'PASSWORD_PEPPER', value: 'p'.repeat(31) },
     { variable: 'EMAIL_FROM', value: '' },
-    { variable: 'AWS_REGION', value: '' },
+    { variable: 'SMTP_HOST', value: '' },
+    { variable: 'SMTP_PORT', value: 'abc' },
+    { variable: 'SMTP_PORT', value: '65536' },
+    { variable: 'SMTP_USER', value: '' },
+    { variable: 'SMTP_PASSWORD', value: '' },
   ])(
     'should reject only $variable when its value is $value',
     ({ variable, value }) => {
       const config = { ...VALID_CONFIG, [variable]: value };
 
       expect(() => validate(config)).toThrow(InvalidEnvironmentError);
-      expect(_failedVariables(config)).toEqual([variable]);
+      expect(failedVariablesOf(config)).toEqual([variable]);
     },
   );
 
   it('should report every invalid variable at once', () => {
     const config = { ...VALID_CONFIG, NODE_ENV: 'staging', PORT: 'abc' };
 
-    const failedVariables = _failedVariables(config);
+    const failedVariables = failedVariablesOf(config);
 
     expect(failedVariables).toEqual(['NODE_ENV', 'PORT']);
   });
@@ -184,7 +203,7 @@ describe('validate', () => {
   );
 });
 
-function _failedVariables(config: Record<string, unknown>): string[] {
+function failedVariablesOf(config: Record<string, unknown>): string[] {
   try {
     validate(config);
   } catch (error) {

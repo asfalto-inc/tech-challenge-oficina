@@ -41,7 +41,7 @@ API em [NestJS](https://nestjs.com) 12 com TypeScript 6, ESM e pnpm. Por enquant
 | ---------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | git                                                              | Clonar o repositório                        | —                                                                                                             |
 | [mise](https://mise.jdx.dev)                                     | Instalar Node e pnpm nas versões do projeto | Instalação no passo a passo abaixo                                                                            |
-| [Docker](https://docs.docker.com/get-docker/) com Docker Compose | Rodar o Postgres                            | No Windows com WSL 2: Docker Desktop com a integração do WSL ativada (Settings → Resources → WSL Integration) |
+| [Docker](https://docs.docker.com/get-docker/) com Docker Compose | Rodar o Postgres e os testes de integração  | No Windows com WSL 2: Docker Desktop com a integração do WSL ativada (Settings → Resources → WSL Integration) |
 | VS Code (recomendado)                                            | Editor com lint e formatação integrados     | O projeto já traz `.vscode/settings.json` e `extensions.json`                                                 |
 
 Você **não** precisa instalar Node nem pnpm antes: o mise instala os dois.
@@ -170,19 +170,19 @@ O Postgres não tem versões LTS: cada versão principal recebe correções por 
 
 **Prisma 7** é o ORM. Por enquanto ele está só instalado e conectado à aplicação, **sem nenhum model**:
 
-| Arquivo                                                    | Papel                                                                                                                                  |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `prisma/schema.prisma`                                     | Schema do banco: generator do client e datasource Postgres. Os models entram aqui                                                      |
-| `prisma.config.ts`                                         | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                   |
-| `src/shared/frameworks-drivers/database/generated/`        | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                              |
-| `src/shared/frameworks-drivers/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService) |
-| `src/shared/shared.module.ts`                              | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                   |
+| Arquivo                                                    | Papel                                                                                                                                                             |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prisma/schema/`                                           | Schema do banco, um arquivo por módulo: `main.prisma` tem o generator e o datasource (com a lista `schemas` do Postgres), e cada módulo tem o seu (`auth.prisma`) |
+| `prisma.config.ts`                                         | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                                              |
+| `src/shared/frameworks-drivers/database/generated/`        | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                                                         |
+| `src/shared/frameworks-drivers/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService)                            |
+| `src/shared/shared.module.ts`                              | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                                              |
 
-| Comando                | mise                       | O que faz                                                                                           |
-| ---------------------- | -------------------------- | --------------------------------------------------------------------------------------------------- |
-| `pnpm prisma:generate` | `mise run prisma:generate` | Gera o client de novo. Rode sempre que alterar o `schema.prisma` (o `pnpm install` já roda sozinho) |
-| `pnpm db:migrate`      | `mise run db:migrate`      | Cria uma migration a partir do schema e aplica no banco (precisa do Postgres no ar)                 |
-| `pnpm db:studio`       | `mise run db:studio`       | Abre o Prisma Studio para navegar pelos dados                                                       |
+| Comando                | mise                       | O que faz                                                                                                        |
+| ---------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `pnpm prisma:generate` | `mise run prisma:generate` | Gera o client de novo. Rode sempre que alterar um arquivo de `prisma/schema/` (o `pnpm install` já roda sozinho) |
+| `pnpm db:migrate`      | `mise run db:migrate`      | Cria uma migration a partir do schema e aplica no banco (precisa do Postgres no ar)                              |
+| `pnpm db:studio`       | `mise run db:studio`       | Abre o Prisma Studio para navegar pelos dados                                                                    |
 
 Para usar o banco em um módulo, importe o `SharedModule` e injete o `PrismaService`:
 
@@ -210,13 +210,13 @@ A documentação OpenAPI é gerada a partir dos controllers pelo `@nestjs/swagge
 
 Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedResponse()` ou `@ApiResponse({ status, description })`. DTOs com class-validator precisam de `@ApiProperty()` nos campos.
 
-**Validação da entrada.** O corpo, a query e os parâmetros das rotas são validados por DTOs com [class-validator](https://github.com/typestack/class-validator). O `ValidationPipe` é global, registrado como `APP_PIPE` no `src/app.module.ts` (por isso os testes e2e também o recebem), com `whitelist` e `forbidNonWhitelisted`: um campo que o DTO não declara faz a requisição responder 400. Importe o DTO no controller como valor (`import { SetPasswordDto }`), nunca com `import type`: o pipe usa a classe em tempo de execução.
+**Validação da entrada.** O corpo, a query e os parâmetros das rotas são validados por DTOs com [class-validator](https://github.com/typestack/class-validator). O `ValidationPipe` é global, registrado como `APP_PIPE` no `src/app.module.ts` (por isso os testes de integração também o recebem), com `whitelist` e `forbidNonWhitelisted`: um campo que o DTO não declara faz a requisição responder 400. Importe o DTO no controller como valor (`import { SetPasswordDto }`), nunca com `import type`: o pipe usa a classe em tempo de execução.
 
 ### Autenticação: Better Auth
 
-A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono das tabelas `user`, `session`, `account` e `verification`. Nenhum outro módulo lê essas tabelas: o usuário logado chega pela sessão da requisição.
+A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono do schema `auth` do Postgres, com as tabelas `users`, `sessions`, `accounts` e `verifications` (models em `prisma/schema/auth.prisma`, colunas em snake_case com `@map`). Nenhum outro módulo lê essas tabelas: o usuário logado chega pela sessão da requisição.
 
-**Fluxo.** O cliente entra pela primeira vez com um código enviado por e-mail, que já cria a conta. Depois, se quiser, define uma senha no perfil e passa a poder entrar também com e-mail e senha.
+**Fluxo.** O cliente entra pela primeira vez com um código enviado por e-mail, que já cria a conta. Depois, se quiser, define uma senha no perfil e passa a poder entrar também com e-mail e senha. Funcionários e admins entram só com e-mail e senha, em contas criadas por um admin.
 
 | Rota                                                                                     | Para que serve                                                                |
 | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -226,25 +226,37 @@ A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao 
 | `POST /api/auth/sign-in/email`                                                           | Entra com e-mail e senha                                                      |
 | `POST /api/auth/email-otp/request-password-reset` e `/api/auth/email-otp/reset-password` | Redefine a senha com um código por e-mail                                     |
 | `POST /api/auth/change-password`                                                         | Troca a senha, pedindo a atual                                                |
+| `GET /profile`                                                                           | Devolve o usuário logado (`id`, `name`, `email`, `role`)                      |
+| `POST /api/auth/admin/create-user`                                                       | Admin cria um usuário (`{ name, email, password, role: "employee" }`)         |
+| `POST /api/auth/admin/set-role`, `/api/auth/admin/set-user-password` e outras `/admin/*` | Admin troca o papel, redefine a senha, lista e bane usuários                  |
 
 As rotas `/api/auth/*` são do próprio Better Auth e não aparecem no Swagger.
 
 **Regras.**
 
-- **Toda rota exige sessão.** A lib registra um guard global. Rotas públicas precisam de `@AllowAnonymous()`, e rotas com sessão opcional de `@OptionalAuth()`. O usuário logado chega com `@Session() session: UserSession`.
+- **Toda rota exige sessão.** O `AuthGuard` próprio (`src/shared/interface-adapters/auth/auth.guard.ts`) é global (`APP_GUARD`) e responde 401 sem sessão. O guard global da `@thallesp/nestjs-better-auth` fica desligado (`disableGlobalAuthGuard`). Os controllers usam só os decorators de `src/shared/interface-adapters/auth/`, nunca os da lib:
+  - `@Public()`: rota aberta. Se houver sessão, o usuário ainda chega no `@CurrentUser()`.
+  - `@RequireRoles(ROLES.admin)` ou `@RequireRoles(...STAFF_ROLES)`, no método ou na classe: quem não tem o papel recebe 403.
+  - `@CurrentUser() user: AuthenticatedUser`: o usuário logado (`id`, `name`, `email`, `role`).
+- **Better Auth só em `frameworks-drivers`.** O guard lê a sessão pela porta `SessionReader` (`src/shared/application/auth/session-reader.interface.ts`), e o `ProfileController` define a senha pela porta `PasswordSetter`. Quem conhece o Better Auth são os adapters em `src/modules/authenticate/frameworks-drivers/better-auth/` (`BetterAuthSessionReader`, `BetterAuthPasswordSetter`), ligados às portas no `authenticate.module.ts`. Trocar de biblioteca é escrever outros adapters, sem mexer em controller.
+- **Papéis.** O plugin `admin` do Better Auth guarda o papel na coluna `users.role` (é o grupo de acesso do modelo do banco, sem tabela própria): `customer` (padrão de quem entra pelo código), `employee` e `admin`. As permissões de cada papel ficam em `src/modules/authenticate/frameworks-drivers/better-auth/permissions.ts`, no formato da documentação do Better Auth (`createAccessControl` com os `defaultStatements` do plugin, um `ac.newRole` por papel, passados ao plugin como `ac` e `roles`). Hoje só o `admin` tem permissões, as do plugin (`adminAc.statements`); os recursos da oficina (ordem de serviço etc.) entram no `statement` quando existirem. Os nomes dos papéis ficam em `src/shared/application/auth/roles.ts` (`ROLES`, `STAFF_ROLES`), para qualquer módulo usar sem importar o `authenticate`. Só o `admin` usa as rotas `/api/auth/admin/*`. Usuários sem papel (criados antes do plugin) contam como `customer`.
+- **Funcionário entra só com senha.** Um hook `before` do Better Auth responde 403 (`STAFF_PASSWORD_ONLY`) quando um `employee` ou `admin` pede o código de login ou de redefinição de senha, ou tenta usar um. Nenhum código é gerado e nenhum e-mail é enviado. A redefinição da senha de um funcionário é feita por um admin (`/admin/set-user-password`). Assim, invadir o e-mail de um funcionário não basta para entrar na conta dele. Em troca, a resposta revela que aquele e-mail é de um funcionário.
+- **Primeiro admin.** Crie com `pnpm auth:create-admin --name "Nome" --email admin@oficina.com --password "senha-forte"` (precisa do banco migrado). O script (`src/modules/authenticate/frameworks-drivers/cli/create-admin.ts`) sobe a aplicação sem servidor HTTP e chama o `createUser` do Better Auth, com o mesmo hash Argon2 da API. Os próximos funcionários são criados por esse admin.
 - **Conta nova só nasce pelo código.** O cadastro direto com senha está desligado (`disableSignUp`), o que garante que todo e-mail com senha já foi verificado.
-- **Código:** 6 dígitos, vale 5 minutos, aceita 3 tentativas e é gravado com hash. O envio passa pela porta `EMAIL_SENDER`, implementada pelo `SesEmailSender`, que envia pelo Amazon SES com o remetente `EMAIL_FROM`, inclusive em desenvolvimento. No sandbox do SES, só destinatários verificados recebem: para clientes de verdade, peça o acesso de produção no console do SES, na mesma região do `AWS_REGION`.
+- **Código:** 6 dígitos, vale 5 minutos, aceita 3 tentativas e é gravado com hash. O envio passa pela porta `EMAIL_SENDER`, implementada pelo `NodemailerEmailSender`, que envia por SMTP com o [Nodemailer](https://nodemailer.com) e o remetente `EMAIL_FROM`, inclusive em desenvolvimento. Hoje o SMTP é o do Gmail, com a senha de app da conta da oficina. O Gmail usa a conta autenticada como remetente, por isso o `EMAIL_FROM` é o mesmo endereço do `SMTP_USER`. Trocar de provedor (SES, Resend, Brevo) é só mudar as variáveis `SMTP_*`.
 - **Senha:** de 8 a 128 caracteres, com hash Argon2id (64 MiB, 3 passes, paralelismo 4) e o `PASSWORD_PEPPER` como segredo do Argon2. O pepper fica fora do banco: um vazamento só do banco não permite quebrar as senhas. **Trocar ou perder o pepper invalida todas as senhas**, e os usuários precisam redefinir pelo código.
 - **Rate limit.** Ligado em `development` e `production`, desligado em `test`. Os limites são os padrões do Better Auth: login (`/sign-in/*`) e troca de senha com 3 tentativas a cada 10 s, as rotas de código por e-mail com 3 a cada 60 s, o resto com 100 a cada 10 s. Ao passar do limite, a resposta é 429 com o header `X-Retry-After` (segundos). Os contadores ficam em memória: zeram ao reiniciar e não são divididos entre instâncias. Com mais de uma instância, troque para `storage: 'database'` ou Redis. Chamadas feitas pelo servidor com `auth.api` não passam pelo limite.
 - **IP do cliente.** O Better Auth conta as requisições por IP. O `X-Forwarded-For` não é usado, porque qualquer cliente pode falsificá-lo: o `clientIpMiddleware` grava o `req.ip` do Express no header `x-client-ip`, por cima do que o cliente mandar, e o Better Auth lê só esse header. Sem proxy, o `req.ip` é o endereço da conexão. **Com proxy no deploy** (load balancer, ingress), configure `app.getHttpAdapter().getInstance().set('trust proxy', <número de proxies>)` no `main.ts`. Sem isso, o `req.ip` vira o IP do proxy, e todos os clientes dividem o mesmo contador.
-- **Body parser.** O `main.ts` cria a aplicação com `bodyParser: false`, porque o Better Auth lê o corpo bruto das rotas dele. A lib religa o parser de JSON e de formulário para as outras rotas. Testes e2e precisam de `createNestApplication({ bodyParser: false })`.
+- **Body parser.** O `main.ts` cria a aplicação com `bodyParser: false`, porque o Better Auth lê o corpo bruto das rotas dele. A lib religa o parser de JSON e de formulário para as outras rotas. Os testes de integração também usam `createNestApplication({ bodyParser: false })` (no `startApp`).
 
-**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), gere o schema de novo com o CLI oficial e crie a migration:
+**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), veja os campos que ele pede com o CLI oficial, gerando num arquivo temporário, e leve só o que mudou para `prisma/schema/auth.prisma`, com `@map` em snake_case e `@@schema("auth")`. Depois crie a migration:
 
 ```bash
-pnpm dlx auth@<versão do better-auth> generate --config <arquivo que exporta a instância> --output prisma/schema.prisma
+pnpm dlx auth@<versão do better-auth> generate --config <arquivo que exporta a instância> --output /tmp/better-auth.prisma
 pnpm db:migrate
 ```
+
+**Prisma 8.** A linha 7 é a última aceita pelo adapter do Better Auth (`prisma` e `@prisma/client` `^5 || ^6 || ^7`, até a 1.7.32). Não suba para o 8 antes de o Better Auth declarar suporte.
 
 ### Comunicação entre módulos: Mediator e Queue
 
@@ -286,43 +298,100 @@ Nos dois, os handlers são chamados na ordem em que se inscreveram, e um evento 
 
 ### Testes
 
-Os testes rodam no [Vitest](https://vitest.dev), configurado em `vitest.config.ts` com três projetos:
+Os testes rodam no [Vitest](https://vitest.dev), configurado em `vitest.config.ts` com dois projetos:
 
-| Projeto       | Onde ficam os arquivos                  | Comando                 | Para quê                                                                                               |
-| ------------- | --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `unit`        | `src/__test__/unit/**/*.spec.ts`        | `pnpm test`             | Regras de negócio isoladas, com fakes no lugar de banco e serviços externos                            |
-| `integration` | `src/__test__/integration/**/*.spec.ts` | `pnpm test:integration` | Integração com infraestrutura real (banco, por exemplo). Roda um arquivo por vez, com timeouts maiores |
-| `e2e`         | `src/__test__/e2e/**/*.e2e-spec.ts`     | `pnpm test:e2e`         | A API inteira de ponta a ponta, via HTTP                                                               |
+| Projeto       | Onde ficam os arquivos                  | Comando                 | Para quê                                                                                                            |
+| ------------- | --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `unit`        | `src/__test__/unit/**/*.spec.ts`        | `pnpm test`             | Classes criadas com `new` e fakes no lugar das dependências. Sem I/O, sem container do Nest e sem Docker            |
+| `integration` | `src/__test__/integration/**/*.spec.ts` | `pnpm test:integration` | Postgres real e descartável (Testcontainers) e a aplicação real respondendo via HTTP. **Precisa do Docker rodando** |
 
 Outros comandos:
 
-| Comando           | O que faz                                                 |
-| ----------------- | --------------------------------------------------------- |
-| `pnpm test:all`   | Roda os três projetos (é o que o pre-commit usa)          |
-| `pnpm test:watch` | Testes unitários em modo watch                            |
-| `pnpm test:cov`   | Todos os testes com relatório de cobertura em `coverage/` |
-| `pnpm test:debug` | Roda com o inspector do Node, para depurar                |
+| Comando           | O que faz                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| `pnpm test:all`   | Roda os dois projetos (é o que o pre-commit usa, então o commit precisa do Docker) |
+| `pnpm test:watch` | Testes unitários em modo watch                                                     |
+| `pnpm test:cov`   | Os dois projetos, com um relatório de cobertura somado em `coverage/`              |
+| `pnpm test:debug` | Roda com o inspector do Node, para depurar                                         |
 
-**Convenções:**
+**Como a integração prepara o ambiente** (`src/__test__/integration/setup/`):
 
-- **Testes em `src/__test__/`**, separados por tipo (`unit/`, `integration/`, `e2e/`). Dentro de cada tipo, o caminho espelha o `src/`: o teste de `src/configuration/env.ts` fica em `src/__test__/unit/configuration/env.spec.ts`. Fakes e builders compartilhados ficam em `src/__test__/fakes/`. Nada dessa pasta entra no build (o `tsconfig.build.json` exclui `src/__test__`) nem na cobertura.
-- **Sem globals.** Importe `describe`, `it`, `expect` e `vi` de `vitest` em cada arquivo.
-- **Mocks limpos automaticamente.** `clearMocks: true` equivale a um `vi.clearAllMocks()` antes de cada teste.
-- **Alias `@/`** aponta para `src/` (definido no `paths` do `tsconfig.json`) e funciona nos testes, no `tsc` e no build.
-- **Cobertura mínima de 90%** em linhas, funções, branches e statements, somando os três projetos. Não contam: os próprios testes, `*.module.ts`, `*.interface.ts`, `index.ts` e `src/main.ts`.
+- **`global-setup.ts`**, antes de qualquer spec:
+  - sobe um Postgres descartável com o [Testcontainers](https://testcontainers.com), na mesma imagem do `docker/compose.yml`;
+  - roda `prisma migrate deploy` nele;
+  - entrega a URL aos specs (`inject('databaseUrl')`).
 
-- **E2E independente do `.env`.** O projeto `e2e` define no `vitest.config.ts` as variáveis de que a aplicação precisa (`NODE_ENV=test`, `DATABASE_URL`...), por cima do `.env`. Assim ele roda igual em qualquer máquina, até sem `.env`.
+  O banco de desenvolvimento nunca é usado, e uma migration que não aplica derruba a execução inteira. No fim, o container é parado.
 
-Testes que existem hoje:
+- **`app.ts`**: `startApp(env?)` sobe a aplicação. Ela:
+  - define todas as variáveis de ambiente com `vi.stubEnv`, então não depende do `.env`;
+  - importa o `AppModule` só depois disso, porque o `ConfigModule` lê o ambiente na importação;
+  - troca o `EMAIL_SENDER` pelo `FakeEmailSender`, para nenhum teste mandar e-mail de verdade;
+  - escuta na porta 0.
 
-| Arquivo                                                                                        | O que garante                                                                                                                                                                                 |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/__test__/unit/configuration/env.spec.ts`                                                  | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                                                                                         |
-| `src/__test__/unit/configuration/configuration-env.spec.ts`                                    | O agrupamento das variáveis por assunto (`app`, `database`)                                                                                                                                   |
-| `src/__test__/unit/shared/frameworks-drivers/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, `notifyAll` sem esperar e reportando o erro (síncrono ou da Promise) com o nome do evento                                           |
-| `src/__test__/unit/shared/frameworks-drivers/queue/in-memory-queue.adapter.spec.ts`            | A Queue: entrega a todas as filas da exchange esperando cada uma, isolamento entre exchanges, rejeição com os erros de todos os consumidores, mensagem congelada sem congelar a do publicador |
-| `src/__test__/unit/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger: mensagem e stack de um `Error` (ou o valor legível), com o contexto no fim                                                                                     |
-| `src/__test__/e2e/app.e2e-spec.ts`                                                             | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                                                                           |
+  `stopApp` fecha a aplicação e desfaz os stubs. Nunca importe o `main.ts`.
+
+- **`auth.ts`**:
+  - `postJson`, que manda o `Origin` como um navegador;
+  - `getWithCookie` e `cookieOf`;
+  - `lastOtpSentTo`, que lê o código no e-mail capturado pelo fake;
+  - `signInWithOtp`, para obter a sessão de um cliente;
+  - `seedStaff`, que cria funcionário ou admin pela API do Better Auth, como o comando `auth:create-admin`.
+- **`prisma.ts`**: `truncateAll` limpa `auth.users` e `auth.verifications`, e o `CASCADE` alcança sessões e contas. Cada spec chama no `beforeEach`.
+- **Um arquivo por vez** (`fileParallelism: false`): os specs dividem o mesmo banco, e o `TRUNCATE` de um apagaria os dados do outro.
+
+**Regras dos testes:**
+
+- **Local.**
+  - `unit/` e `integration/` espelham o `src/`: o teste de `src/configuration/env.ts` fica em `src/__test__/unit/configuration/env.spec.ts`.
+  - Fakes ficam em `src/__test__/fakes/`, e builders em `src/__test__/utils/`, nas mesmas subpastas (`shared/` ou `modules/<módulo>/`). Exemplos: `makeAuthenticatedUser`, e `makeBetterAuth`/`makeBetterAuthOptionsFactory`, que montam o Better Auth real com fakes e um `PrismaService` que nunca conecta, para os unitários do módulo `authenticate`.
+  - Os helpers são importados por caminho relativo. O alias `@/` aponta para `src/` (definido no `paths` do `tsconfig.json`) e funciona nos testes, no `tsc` e no build.
+  - Nada de `src/__test__/` entra no build (o `tsconfig.build.json` exclui a pasta) nem na cobertura.
+- **Vitest.**
+  - Sem globals: importe `describe`, `it`, `expect` e `vi` de `vitest` em cada arquivo.
+  - `clearMocks: true` já limpa os mocks antes de cada teste; nunca chame `vi.clearAllMocks()`.
+- **Forma.**
+  - Arquivos `.spec.ts`; `it` (nunca `test`), com título em inglês começando com `should`.
+  - O alvo se chama `sut`. Ele e os dublês são declarados no escopo do módulo e recriados no `beforeEach`.
+  - Um `describe` por classe ou função, sem aninhar.
+  - Uma função pura é chamada pelo nome, sem `sut`.
+  - Preparação, execução e verificação ficam separadas por **linha em branco, nunca por comentário**.
+  - Num spec de integração, as leituras que juntam o estado para a verificação (`response.json()`, consultas no `prismaService`) fazem parte do bloco de execução.
+  - Funções auxiliares do spec não levam `_` no nome.
+- **Dublês.** Um dublê não pode substituir aquilo que a asserção quer provar.
+  - **Estado** (o que foi enviado, gravado ou lido) usa um fake: uma classe que implementa a porta.
+    - Ele devolve `Promise` explicitamente, sem `async`, e rejeita com `Promise.reject`.
+    - Expõe o que recebeu em arrays públicos (`sent`, `calls`, `reported`).
+    - Simula uma falha pelo campo `failure`.
+  - **Comportamento excepcional** que o fake não produz usa `vi.spyOn`, assim como uma classe de terceiros que o teste não controla (`auth.api` do Better Auth, `Transporter.sendMail` do Nodemailer, `Logger`).
+  - `as unknown as` só vale para objeto de framework que o teste não consegue montar (`ExecutionContext`, `Request` do Express, contexto de hook do Better Auth), nunca para uma porta.
+  - Nunca use um objeto cheio de `vi.fn()` no lugar de uma porta.
+- **Dados.** Use builders com `overrides` (`makeAuthenticatedUser({ role: 'employee' })`) e tabelas com `it.each` de objetos (`'should ... $campo'`).
+- **Asserções.**
+  - Um teste de erro verifica duas coisas: o erro certo (`rejects.toThrow(ClasseDoErro)`, nunca `toThrow()` sem argumento) **e** que nada foi gravado.
+  - Para "propaga sem traduzir", use `rejects.toBe(mesmaInstância)`.
+  - Compare o objeto inteiro com `toEqual`/`toStrictEqual`, não campo a campo.
+  - Use `not.toBeNull()`, nunca `toBeDefined()`, que aceita `null`.
+  - Nunca use `await` na promise antes do `.rejects`.
+- **Integração.**
+  - Verifique o que só o banco ou o HTTP respondem: a linha gravada e lida de volta, a coluna `role`, o hash do código, os status 401, 403 e 429. As regras de negócio ficam nos unitários.
+  - Leia o estado pelo `prismaService` (`count`, `findUnique`), nunca pelo SQL enviado.
+  - Um spec HTTP é um smoke test: um caminho feliz e uma requisição por tipo de erro. A validação campo a campo fica fora dele.
+- Antes de aceitar um teste verde, pergunte qual implementação errada ele rejeitaria. Se a resposta for "nenhuma", o teste está vazio.
+- **Cobertura mínima de 90%** em linhas, funções, branches e statements, somando os dois projetos. Não contam:
+  - os próprios testes;
+  - `*.module.ts`, `*.interface.ts` e `index.ts`;
+  - `src/main.ts`;
+  - os comandos de terminal em `src/modules/*/frameworks-drivers/cli/`.
+
+Testes de integração que existem hoje:
+
+| Arquivo                                                                                                   | O que garante                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/__test__/integration/configuration/swagger.spec.ts`                                                  | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                                                    |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/auth.spec.ts`               | O código por e-mail guardado só como hash, o cliente criado com papel `customer` e sessão, o 403 sem e-mail para funcionário e admin, o login do funcionário com senha |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/auth-rate-limit.spec.ts`    | O quarto login em 10 segundos responde 429, mesmo trocando o `X-Forwarded-For`                                                                                         |
+| `src/__test__/integration/modules/authenticate/interface-adapters/controllers/profile.controller.spec.ts` | `/profile` sem sessão responde 401, o perfil do cliente logado, a senha definida que passa a valer no login e o 400 `PASSWORD_ALREADY_SET` na segunda vez              |
 
 Exemplo de teste unitário, em `src/__test__/unit/configuration/configuration-env.spec.ts`:
 
@@ -364,9 +433,11 @@ A aplicação carrega o `.env` na inicialização, pelo `ConfigModule` do `@nest
 | `BETTER_AUTH_SECRET`                                | gerado com `openssl rand -base64 32`                  | Assina os cookies e os tokens de sessão. Trocar derruba todas as sessões                                                                                         |
 | `BETTER_AUTH_URL`                                   | `http://localhost:3000`                               | URL pública da API, usada pelo Better Auth para callbacks e checagem de origem                                                                                   |
 | `PASSWORD_PEPPER`                                   | gerado com `openssl rand -base64 32`                  | Segredo do Argon2 nas senhas. Trocar invalida todas as senhas. Use um valor diferente do `BETTER_AUTH_SECRET`                                                    |
-| `EMAIL_FROM`                                        | —                                                     | Remetente verificado no SES (`Nome <endereço>` ou só o endereço)                                                                                                 |
-| `AWS_REGION`                                        | `us-east-1`                                           | Região onde o remetente foi verificado                                                                                                                           |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`        | —                                                     | Em desenvolvimento: chave de um usuário IAM com `ses:SendEmail`. O SDK da AWS lê sozinho, sem passar pela validação. Em produção, use a role do IAM              |
+| `EMAIL_FROM`                                        | —                                                     | Remetente (`Nome <endereço>` ou só o endereço). No Gmail, o mesmo endereço do `SMTP_USER`                                                                        |
+| `SMTP_HOST`                                         | —                                                     | Servidor SMTP (`smtp.gmail.com`)                                                                                                                                 |
+| `SMTP_PORT`                                         | `587`                                                 | `587` usa STARTTLS; `465` usa TLS direto (`secure`)                                                                                                              |
+| `SMTP_USER`                                         | —                                                     | Usuário do SMTP (no Gmail, o endereço da conta)                                                                                                                  |
+| `SMTP_PASSWORD`                                     | —                                                     | Senha do SMTP. No Gmail, a **senha de app** da conta, nunca a senha da conta                                                                                     |
 
 Os valores do `.env.example` são só para desenvolvimento local. Nunca coloque senhas reais nele.
 
@@ -387,21 +458,21 @@ Regras atuais:
 - `OBSERVE_APP_KEY` e `OBSERVE_APP_SECRET` são opcionais.
 - `BETTER_AUTH_SECRET` e `PASSWORD_PEPPER` são obrigatórias, com pelo menos 32 caracteres.
 - `BETTER_AUTH_URL` é obrigatória e precisa ser uma URL `http://` ou `https://`.
-- `EMAIL_FROM` e `AWS_REGION` são obrigatórias.
+- `EMAIL_FROM`, `SMTP_HOST`, `SMTP_USER` e `SMTP_PASSWORD` são obrigatórias.
 
 Valor vazio (`PORT=`) conta como variável ausente.
 
 **Leitura agrupada.** O código não lê `process.env` direto. O `src/configuration/configuration-env.ts` agrupa as variáveis por assunto, e cada parte da aplicação lê pelo `ConfigService`:
 
-| Chave                                                   | Variável                                                   |
-| ------------------------------------------------------- | ---------------------------------------------------------- |
-| `app.port`                                              | `PORT` (número, padrão `3000`)                             |
-| `app.env`                                               | `NODE_ENV`                                                 |
-| `database.url`                                          | `DATABASE_URL`                                             |
-| `database.user`, `database.password`, `database.dbName` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`        |
-| `database.port`                                         | `POSTGRES_PORT` (número, padrão `5436`)                    |
-| `auth.secret`, `auth.url`, `auth.passwordPepper`        | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PASSWORD_PEPPER` |
-| `email.from`, `email.region`                            | `EMAIL_FROM`, `AWS_REGION`                                 |
+| Chave                                                                                        | Variável                                                             |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `app.port`                                                                                   | `PORT` (número, padrão `3000`)                                       |
+| `app.env`                                                                                    | `NODE_ENV`                                                           |
+| `database.url`                                                                               | `DATABASE_URL`                                                       |
+| `database.user`, `database.password`, `database.dbName`                                      | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                  |
+| `database.port`                                                                              | `POSTGRES_PORT` (número, padrão `5436`)                              |
+| `auth.secret`, `auth.url`, `auth.passwordPepper`                                             | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PASSWORD_PEPPER`           |
+| `email.from`, `email.smtp.host`, `email.smtp.port`, `email.smtp.user`, `email.smtp.password` | `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` |
 
 ```ts
 const url = configService.get<string>('database.url');
@@ -418,9 +489,10 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 ├── src/
 │   ├── __test__/                # testes (o caminho dentro de cada tipo espelha o src/)
 │   │   ├── fakes/               # fakes compartilhados (ex.: fakes/shared/fake-queue.ts)
+│   │   ├── utils/               # builders compartilhados (ex.: utils/shared/make-authenticated-user.ts)
 │   │   ├── unit/                # unitários (ex.: unit/modules/authenticate/domain/)
-│   │   ├── integration/         # integração com infraestrutura real
-│   │   └── e2e/                 # ponta a ponta, via HTTP
+│   │   └── integration/         # Postgres descartável (Testcontainers) e a API via HTTP
+│   │       └── setup/           # global-setup.ts, startApp, helpers de autenticação e do Prisma
 │   ├── main.ts                  # cria a aplicação e sobe o servidor HTTP
 │   ├── app.module.ts            # módulo raiz, que importa os demais
 │   ├── configuration/           # configuração da aplicação: variáveis de ambiente
@@ -435,7 +507,10 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │       │   ├── mediator/        # Mediator, o mapa de avisos MediatorEvents
 │       │   ├── queue/           # Queue, o mapa de mensagens QueueMessages
 │       │   ├── monitoring/      # ErrorReporter
-│       │   └── email/           # EmailSender
+│       │   ├── email/           # EmailSender
+│       │   └── auth/            # papéis (ROLES, STAFF_ROLES) e a porta SessionReader
+│       ├── interface-adapters/
+│       │   └── auth/            # AuthGuard global e os decorators @Public, @RequireRoles, @CurrentUser
 │       └── frameworks-drivers/  # implementações das portas
 │           ├── database/        # PrismaService
 │           │   └── generated/   # Prisma Client gerado (fora do git)
@@ -443,18 +518,20 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │           ├── queue/           # InMemoryQueue
 │           │   └── errors/      # QueueDeliveryFailedError
 │           ├── monitoring/      # LoggerErrorReporter
-│           └── email/           # SesEmailSender (Amazon SES) e createEmailSender, que monta o cliente do SES
+│           └── email/           # NodemailerEmailSender (SMTP) e createEmailSender, que monta o transporte SMTP
 ├── docs/
 │   └── comunicacao-entre-modulos.md  # guia: eventos, outbox e consumidor idempotente
 ├── prisma/
-│   └── schema.prisma            # schema do banco (tabelas do Better Auth: user, session, account, verification)
+│   ├── schema/                  # schema do banco, um arquivo por módulo
+│   │   ├── main.prisma          # generator, datasource e a lista de schemas do Postgres
+│   │   └── auth.prisma          # schema auth: users, sessions, accounts, verifications
+│   └── migrations/              # migrations do Prisma Migrate
 ├── docker/
 │   └── compose.yml              # Postgres para desenvolvimento
 ├── prisma.config.ts             # configuração da CLI do Prisma
 ├── .env.example                 # modelo das variáveis de ambiente
 ├── .husky/                      # hooks do git (pre-commit, commit-msg)
 ├── .vscode/                     # configurações e extensões recomendadas do VS Code
-├── CLAUDE.md                    # instruções para o Claude Code (aponta para os guias)
 ├── mise.toml                    # versões de Node e pnpm + atalhos de tarefas
 ├── package.json                 # dependências e scripts
 ├── pnpm-workspace.yaml          # configurações do pnpm (overrides de segurança)
@@ -492,8 +569,7 @@ src/modules/<módulo>/
 └── integration-events/     # contratos dos eventos que o módulo publica (MediatorEvents e QueueMessages)
 
 src/__test__/unit/modules/<módulo>/          # domain/ e application/, com fakes
-src/__test__/integration/modules/<módulo>/   # frameworks-drivers/, com Postgres real
-src/__test__/e2e/modules/<módulo>/           # as rotas do módulo via HTTP
+src/__test__/integration/modules/<módulo>/   # frameworks-drivers/ e as rotas via HTTP, com Postgres real
 ```
 
 As dependências apontam para dentro: `frameworks-drivers` → `interface-adapters` → `application` → `domain`. O `domain` não depende de nada (nem de Nest, nem de Prisma), e o caso de uso conhece só as portas e os DTOs dele. Um módulo nunca importa classes de outro módulo: a comunicação é pela interface pública ou por evento, como explica o guia [docs/comunicacao-entre-modulos.md](docs/comunicacao-entre-modulos.md).
@@ -555,8 +631,7 @@ Cada comando existe como script do `package.json` e como task do mise. Os dois f
 | `pnpm format:check`     | `mise run format:check`     | Confere a formatação sem alterar arquivos                                                            |
 | `pnpm typecheck`        | `mise run typecheck`        | Checa os tipos (`tsc --noEmit`)                                                                      |
 | `pnpm test`             | `mise run test`             | Testes unitários                                                                                     |
-| `pnpm test:integration` | `mise run test:integration` | Testes de integração                                                                                 |
-| `pnpm test:e2e`         | `mise run test:e2e`         | Testes end-to-end                                                                                    |
+| `pnpm test:integration` | `mise run test:integration` | Testes de integração (precisa do Docker)                                                             |
 | `pnpm test:all`         | `mise run test:all`         | Todos os testes                                                                                      |
 | `pnpm test:cov`         | `mise run test:cov`         | Todos os testes com cobertura (mínimo de 90%)                                                        |
 | `pnpm audit:deps`       | `mise run audit:deps`       | Falha se houver vulnerabilidade **alta ou crítica** em qualquer dependência                          |
@@ -587,7 +662,7 @@ git commit -m "feat: cria cadastro de clientes"
 │   └─ 2. pnpm validate
 │        ├─ pnpm lint             → ESLint, zero erros e zero avisos
 │        ├─ pnpm typecheck        → tsc --noEmit
-│        ├─ pnpm test:all         → testes unitários, de integração e e2e
+│        ├─ pnpm test:all         → testes unitários e de integração (precisa do Docker)
 │        └─ pnpm audit:deps       → nenhuma vulnerabilidade alta ou crítica
 │
 └─ commit-msg (.husky/commit-msg)

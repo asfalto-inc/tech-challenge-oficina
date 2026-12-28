@@ -4,6 +4,10 @@ allowBuilds:
   '@prisma/engines': false
   # Telemetria de downloads do swagger-ui-dist (via @nestjs/swagger): desnecessária.
   '@scarf/scarf': false
+  # Opcionais do ssh2 e do protobufjs (via testcontainers): o Docker local não precisa deles.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
   prisma: false
 
 # Força versões corrigidas de dependências transitivas com vulnerabilidade alta.

@@ -1,82 +1,60 @@
 import type { Request } from 'express';
-import { HttpException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { AuthService } from '@thallesp/nestjs-better-auth';
-import { APIError } from 'better-auth/api';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  type BetterAuth,
-  BetterAuthOptionsFactory,
-} from '@/modules/authenticate/frameworks-drivers/better-auth/auth.js';
+import { BadRequestException } from '@nestjs/common';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { PasswordAlreadySetError } from '@/modules/authenticate/domain/errors/password-already-set.error.js';
 import { ProfileController } from '@/modules/authenticate/interface-adapters/controllers/profile.controller.js';
-import { PrismaService } from '@/shared/frameworks-drivers/database/prisma.service.js';
-import { FakePasswordHasher } from '../../../../../fakes/modules/authenticate/fake-password-hasher.js';
-import { FakeEmailSender } from '../../../../../fakes/shared/fake-email-sender.js';
-import { FakeErrorReporter } from '../../../../../fakes/shared/fake-error-reporter.js';
+import { FakePasswordSetter } from '../../../../../fakes/modules/authenticate/fake-password-setter.js';
+import { makeAuthenticatedUser } from '../../../../../utils/shared/make-authenticated-user.js';
 
-const SESSION_COOKIE = 'better-auth.session_token=session-token';
-const REQUEST = { headers: { cookie: SESSION_COOKIE } } as Request;
+const REQUEST = {
+  headers: { cookie: 'better-auth.session_token=session-token' },
+} as Request;
 
 let sut: ProfileController;
-let auth: BetterAuth;
+let passwordSetter: FakePasswordSetter;
 
 beforeEach(() => {
-  const config = new ConfigService({
-    app: { env: 'test' },
-    auth: { secret: 's'.repeat(32), url: 'http://localhost:3000' },
-    database: { url: 'postgresql://oficina:oficina@localhost:5436/oficina' },
-  });
-  auth = new BetterAuthOptionsFactory(
-    new PrismaService(config),
-    config,
-    new FakePasswordHasher(),
-    new FakeEmailSender(),
-    new FakeErrorReporter(),
-  ).create().auth;
-  sut = new ProfileController(new AuthService({ auth }));
+  passwordSetter = new FakePasswordSetter();
+  sut = new ProfileController(passwordSetter);
 });
 
 describe('ProfileController', () => {
-  it('should set the new password for the session sent in the request', async () => {
-    const setPasswordSpy = vi
-      .spyOn(auth.api, 'setPassword')
-      .mockResolvedValue({ status: true });
+  it('should return only the profile fields of the current user', () => {
+    const user = makeAuthenticatedUser({ role: 'employee' });
+    const userWithExtraField = { ...user, extra: 'not part of the profile' };
 
-    await sut.setPassword(REQUEST, { password: 'strong-password-123' });
+    const profile = sut.profile(userWithExtraField);
 
-    expect(setPasswordSpy).toHaveBeenCalledExactlyOnceWith({
-      body: { newPassword: 'strong-password-123' },
-      headers: expect.any(Headers),
-    });
-    const sentHeaders = setPasswordSpy.mock.lastCall?.[0]?.headers;
-    expect(new Headers(sentHeaders).get('cookie')).toBe(SESSION_COOKIE);
+    expect(profile).toStrictEqual(user);
   });
 
-  it('should turn a Better Auth error into an HTTP error with the same status and body', async () => {
-    vi.spyOn(auth.api, 'setPassword').mockRejectedValue(
-      new APIError('BAD_REQUEST', {
-        message: 'User already has a password set',
-        code: 'PASSWORD_ALREADY_SET',
-      }),
-    );
+  it('should set the password with the headers of the request', async () => {
+    await sut.setPassword(REQUEST, { password: 'strong-password-123' });
+
+    expect(passwordSetter.calls).toEqual([
+      { headers: REQUEST.headers, password: 'strong-password-123' },
+    ]);
+  });
+
+  it('should answer 400 with the code when the user already has a password', async () => {
+    passwordSetter.failure = new PasswordAlreadySetError();
 
     const setting = sut.setPassword(REQUEST, {
       password: 'strong-password-123',
     });
 
-    await expect(setting).rejects.toThrow(HttpException);
+    await expect(setting).rejects.toThrow(BadRequestException);
     await expect(setting).rejects.toMatchObject({
-      status: 400,
       response: {
-        message: 'User already has a password set',
         code: 'PASSWORD_ALREADY_SET',
+        message: 'User already has a password set',
       },
     });
   });
 
-  it('should propagate an error that does not come from Better Auth untouched', async () => {
+  it('should propagate any other error untouched', async () => {
     const connectionLost = new Error('connection lost');
-    vi.spyOn(auth.api, 'setPassword').mockRejectedValue(connectionLost);
+    passwordSetter.failure = connectionLost;
 
     const setting = sut.setPassword(REQUEST, {
       password: 'strong-password-123',

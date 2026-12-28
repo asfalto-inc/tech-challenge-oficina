@@ -1,47 +1,89 @@
-import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { ConfigService } from '@nestjs/config';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as nodemailer from 'nodemailer';
+import { describe, expect, it, vi } from 'vitest';
 import { createEmailSender } from '@/shared/frameworks-drivers/email/create-email-sender.js';
-import { SesEmailSender } from '@/shared/frameworks-drivers/email/ses-email-sender.adapter.js';
+import { NodemailerEmailSender } from '@/shared/frameworks-drivers/email/nodemailer-email-sender.adapter.js';
 
-const SES_EMAIL_CONFIG = {
-  from: 'Oficina <nao-responda@oficina.com.br>',
-  region: 'sa-east-1',
-};
+vi.mock('nodemailer', async (importOriginal) => {
+  const actual = await importOriginal<typeof nodemailer>();
 
-afterEach(() => {
-  vi.restoreAllMocks();
+  return { ...actual, createTransport: vi.fn(actual.createTransport) };
 });
 
-describe('createEmailSender', () => {
-  it('should send through SES from the configured address and region', async () => {
-    const sendSpy = vi
-      .spyOn(SESv2Client.prototype, 'send')
-      .mockResolvedValue({} as never);
-    const config = new ConfigService({ email: SES_EMAIL_CONFIG });
+const EMAIL_CONFIG = {
+  from: 'Oficina <oficina@example.com>',
+  smtp: {
+    host: 'smtp.example.com',
+    port: 587,
+    user: 'oficina@example.com',
+    password: 'app-password',
+  },
+};
 
-    const emailSender = createEmailSender(config);
+describe('createEmailSender', () => {
+  it.each([
+    { port: 587, secure: false },
+    { port: 465, secure: true },
+  ])(
+    'should build an SMTP transport with secure $secure on port $port',
+    ({ port, secure }) => {
+      const config = new ConfigService({
+        email: { ...EMAIL_CONFIG, smtp: { ...EMAIL_CONFIG.smtp, port } },
+      });
+
+      const emailSender = createEmailSender(config);
+
+      expect(emailSender).toBeInstanceOf(NodemailerEmailSender);
+      expect(nodemailer.createTransport).toHaveBeenCalledExactlyOnceWith({
+        host: 'smtp.example.com',
+        port,
+        secure,
+        auth: { user: 'oficina@example.com', pass: 'app-password' },
+      });
+    },
+  );
+
+  it('should send from the configured address', async () => {
+    const emailSender = createEmailSender(
+      new ConfigService({ email: EMAIL_CONFIG }),
+    );
+    const transporter = vi.mocked(nodemailer.createTransport).mock.results[0]
+      ?.value as nodemailer.Transporter;
+    const sendMailSpy = vi
+      .spyOn(transporter, 'sendMail')
+      .mockResolvedValue({} as never);
+
     await emailSender.send({
       to: 'cliente@exemplo.com',
       subject: 'S',
       text: 'T',
     });
 
-    expect(emailSender).toBeInstanceOf(SesEmailSender);
-    const command = sendSpy.mock.calls[0]?.[0] as SendEmailCommand;
-    expect(command.input.FromEmailAddress).toBe(SES_EMAIL_CONFIG.from);
-    const client = sendSpy.mock.contexts[0] as SESv2Client;
-    expect(await client.config.region()).toBe('sa-east-1');
+    expect(sendMailSpy).toHaveBeenCalledExactlyOnceWith({
+      from: 'Oficina <oficina@example.com>',
+      to: 'cliente@exemplo.com',
+      subject: 'S',
+      text: 'T',
+    });
   });
 
-  it.each([{ key: 'region' }, { key: 'from' }])(
-    'should refuse to build the SES sender without email.$key',
-    ({ key }) => {
-      const config = new ConfigService({
-        email: { ...SES_EMAIL_CONFIG, [key]: undefined },
-      });
+  it.each([
+    { key: 'from' },
+    { key: 'smtp.host' },
+    { key: 'smtp.port' },
+    { key: 'smtp.user' },
+    { key: 'smtp.password' },
+  ])('should refuse to build the sender without email.$key', ({ key }) => {
+    const [, field] = key.split('.');
+    const email =
+      field === undefined
+        ? { ...EMAIL_CONFIG, [key]: undefined }
+        : {
+            ...EMAIL_CONFIG,
+            smtp: { ...EMAIL_CONFIG.smtp, [field]: undefined },
+          };
+    const config = new ConfigService({ email });
 
-      expect(() => createEmailSender(config)).toThrow(`email.${key}`);
-    },
-  );
+    expect(() => createEmailSender(config)).toThrow(`email.${key}`);
+  });
 });

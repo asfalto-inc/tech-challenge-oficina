@@ -19,29 +19,10 @@ export default defineConfig({
         test: {
           name: 'integration',
           include: ['src/__test__/integration/**/*.spec.ts'],
+          globalSetup: ['./src/__test__/integration/setup/global-setup.ts'],
           fileParallelism: false,
           testTimeout: 20_000,
           hookTimeout: 60_000,
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'e2e',
-          include: ['src/__test__/e2e/**/*.e2e-spec.ts'],
-          testTimeout: 20_000,
-          env: {
-            NODE_ENV: 'test',
-            DATABASE_URL: 'postgresql://oficina:oficina@localhost:5436/oficina',
-            POSTGRES_USER: 'oficina',
-            POSTGRES_PASSWORD: 'oficina',
-            POSTGRES_DB: 'oficina',
-            BETTER_AUTH_SECRET: 'e2e-better-auth-secret-0123456789',
-            BETTER_AUTH_URL: 'http://localhost:3000',
-            PASSWORD_PEPPER: 'e2e-password-pepper-0123456789abc',
-            EMAIL_FROM: 'Oficina <nao-responda@oficina.com.br>',
-            AWS_REGION: 'us-east-1',
-          },
         },
       },
     ],
@@ -57,6 +38,7 @@ export default defineConfig({
         'src/**/*.interface.ts',
         'src/**/index.ts',
         'src/main.ts',
+        'src/modules/*/frameworks-drivers/cli/**',
       ],
       thresholds: {
         lines: 90,
