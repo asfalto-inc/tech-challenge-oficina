@@ -460,7 +460,7 @@ O mesmo padrão vale para `work-orders.service-estimate-rejected`, que libera a 
 
 ## 9. Testes obrigatórios
 
-Nos testes unitários, use os fakes de `test/fakes/shared/`:
+Nos testes unitários, use os fakes de `src/__test__/fakes/shared/`:
 
 - `FakeMediator`: guarda em `notified` o que foi notificado. Para o teste do caso de uso.
 - `FakeQueue`: guarda em `published` o que foi publicado e em `consumedQueues` as filas inscritas. `failNextPublish(error)` faz o próximo `publish` rejeitar, para o teste do relay. É o mesmo fake do lusiana.

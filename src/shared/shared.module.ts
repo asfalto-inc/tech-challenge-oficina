@@ -1,8 +1,11 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EMAIL_SENDER } from './application/email/email-sender.interface.js';
 import { MEDIATOR } from './application/mediator/mediator.interface.js';
 import { ERROR_REPORTER } from './application/monitoring/error-reporter.interface.js';
 import { QUEUE } from './application/queue/queue.interface.js';
 import { PrismaService } from './frameworks-drivers/database/prisma.service.js';
+import { createEmailSender } from './frameworks-drivers/email/create-email-sender.js';
 import { InProcessMediator } from './frameworks-drivers/mediator/in-process-mediator.adapter.js';
 import { LoggerErrorReporter } from './frameworks-drivers/monitoring/logger-error-reporter.adapter.js';
 import { InMemoryQueue } from './frameworks-drivers/queue/in-memory-queue.adapter.js';
@@ -13,7 +16,12 @@ import { InMemoryQueue } from './frameworks-drivers/queue/in-memory-queue.adapte
     { provide: ERROR_REPORTER, useClass: LoggerErrorReporter },
     { provide: MEDIATOR, useClass: InProcessMediator },
     { provide: QUEUE, useClass: InMemoryQueue },
+    {
+      provide: EMAIL_SENDER,
+      inject: [ConfigService],
+      useFactory: createEmailSender,
+    },
   ],
-  exports: [PrismaService, ERROR_REPORTER, MEDIATOR, QUEUE],
+  exports: [PrismaService, ERROR_REPORTER, MEDIATOR, QUEUE, EMAIL_SENDER],
 })
 export class SharedModule {}

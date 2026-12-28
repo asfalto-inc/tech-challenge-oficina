@@ -11,14 +11,14 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: ['test/unit/**/*.spec.ts'],
+          include: ['src/__test__/unit/**/*.spec.ts'],
         },
       },
       {
         extends: true,
         test: {
           name: 'integration',
-          include: ['test/integration/**/*.spec.ts'],
+          include: ['src/__test__/integration/**/*.spec.ts'],
           fileParallelism: false,
           testTimeout: 20_000,
           hookTimeout: 60_000,
@@ -28,7 +28,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'e2e',
-          include: ['test/e2e/**/*.e2e-spec.ts'],
+          include: ['src/__test__/e2e/**/*.e2e-spec.ts'],
           testTimeout: 20_000,
           env: {
             NODE_ENV: 'test',
@@ -36,6 +36,11 @@ export default defineConfig({
             POSTGRES_USER: 'oficina',
             POSTGRES_PASSWORD: 'oficina',
             POSTGRES_DB: 'oficina',
+            BETTER_AUTH_SECRET: 'e2e-better-auth-secret-0123456789',
+            BETTER_AUTH_URL: 'http://localhost:3000',
+            PASSWORD_PEPPER: 'e2e-password-pepper-0123456789abc',
+            EMAIL_FROM: 'Oficina <nao-responda@oficina.com.br>',
+            AWS_REGION: 'us-east-1',
           },
         },
       },
@@ -46,6 +51,7 @@ export default defineConfig({
       reportsDirectory: './coverage',
       include: ['src/**/*.ts'],
       exclude: [
+        'src/__test__/**',
         'src/shared/frameworks-drivers/database/generated/**',
         'src/**/*.module.ts',
         'src/**/*.interface.ts',

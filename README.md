@@ -11,6 +11,7 @@ Tech challenge da primeira fase da Postech da FIAP.
   - [Rodando a aplicação](#rodando-a-aplicação)
   - [Banco de dados: Postgres e Prisma](#banco-de-dados-postgres-e-prisma)
   - [Documentação da API: Swagger](#documentação-da-api-swagger)
+  - [Autenticação: Better Auth](#autenticação-better-auth)
   - [Comunicação entre módulos: Mediator e Queue](#comunicação-entre-módulos-mediator-e-queue)
   - [Testes](#testes)
   - [Variáveis de ambiente](#variáveis-de-ambiente)
@@ -94,6 +95,10 @@ pnpm -v   # 12.30.1
 # 6. Criar o .env a partir do modelo (valores de desenvolvimento local)
 cp .env.example .env
 
+# 6.1. Preencher BETTER_AUTH_SECRET e PASSWORD_PEPPER no .env, cada um com um valor
+#      diferente gerado por este comando (sem eles a aplicação não sobe)
+openssl rand -base64 32
+
 # 7. Instalar as dependências. Também ativa os hooks do git ("prepare")
 #    e gera o Prisma Client em src/shared/frameworks-drivers/database/generated ("postinstall")
 pnpm install
@@ -101,6 +106,9 @@ pnpm install
 # 8. Subir o Postgres no Docker e conferir se ficou "healthy"
 pnpm docker:up
 pnpm docker:ps
+
+# 8.1. Criar as tabelas no banco aplicando as migrations
+pnpm db:migrate
 
 # 9. Conferir se está tudo certo: lint, tipos, testes e auditoria
 pnpm validate
@@ -200,7 +208,43 @@ A documentação OpenAPI é gerada a partir dos controllers pelo `@nestjs/swagge
 | http://localhost:3000/docs      | Interface do Swagger UI, para explorar e testar as rotas                  |
 | http://localhost:3000/docs-json | O documento OpenAPI em JSON (para Postman, Insomnia, geradores de client) |
 
-Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedResponse()` ou `@ApiResponse({ status, description })`. DTOs com class-validator precisam de `@ApiProperty()` nos campos. Schemas Zod 4.2+ usados com `@Body({ schema })` aparecem sem configuração extra.
+Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedResponse()` ou `@ApiResponse({ status, description })`. DTOs com class-validator precisam de `@ApiProperty()` nos campos.
+
+**Validação da entrada.** O corpo, a query e os parâmetros das rotas são validados por DTOs com [class-validator](https://github.com/typestack/class-validator). O `ValidationPipe` é global, registrado como `APP_PIPE` no `src/app.module.ts` (por isso os testes e2e também o recebem), com `whitelist` e `forbidNonWhitelisted`: um campo que o DTO não declara faz a requisição responder 400. Importe o DTO no controller como valor (`import { SetPasswordDto }`), nunca com `import type`: o pipe usa a classe em tempo de execução.
+
+### Autenticação: Better Auth
+
+A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono das tabelas `user`, `session`, `account` e `verification`. Nenhum outro módulo lê essas tabelas: o usuário logado chega pela sessão da requisição.
+
+**Fluxo.** O cliente entra pela primeira vez com um código enviado por e-mail, que já cria a conta. Depois, se quiser, define uma senha no perfil e passa a poder entrar também com e-mail e senha.
+
+| Rota                                                                                     | Para que serve                                                                |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `POST /api/auth/email-otp/send-verification-otp`                                         | Envia o código por e-mail (`{ email, type: "sign-in" }`)                      |
+| `POST /api/auth/sign-in/email-otp`                                                       | Entra com o código (`{ email, otp, name? }`). Cria a conta no primeiro acesso |
+| `POST /profile/password`                                                                 | Define a senha de quem ainda não tem (`{ password }`, logado)                 |
+| `POST /api/auth/sign-in/email`                                                           | Entra com e-mail e senha                                                      |
+| `POST /api/auth/email-otp/request-password-reset` e `/api/auth/email-otp/reset-password` | Redefine a senha com um código por e-mail                                     |
+| `POST /api/auth/change-password`                                                         | Troca a senha, pedindo a atual                                                |
+
+As rotas `/api/auth/*` são do próprio Better Auth e não aparecem no Swagger.
+
+**Regras.**
+
+- **Toda rota exige sessão.** A lib registra um guard global. Rotas públicas precisam de `@AllowAnonymous()`, e rotas com sessão opcional de `@OptionalAuth()`. O usuário logado chega com `@Session() session: UserSession`.
+- **Conta nova só nasce pelo código.** O cadastro direto com senha está desligado (`disableSignUp`), o que garante que todo e-mail com senha já foi verificado.
+- **Código:** 6 dígitos, vale 5 minutos, aceita 3 tentativas e é gravado com hash. O envio passa pela porta `EMAIL_SENDER`, implementada pelo `SesEmailSender`, que envia pelo Amazon SES com o remetente `EMAIL_FROM`, inclusive em desenvolvimento. No sandbox do SES, só destinatários verificados recebem: para clientes de verdade, peça o acesso de produção no console do SES, na mesma região do `AWS_REGION`.
+- **Senha:** de 8 a 128 caracteres, com hash Argon2id (64 MiB, 3 passes, paralelismo 4) e o `PASSWORD_PEPPER` como segredo do Argon2. O pepper fica fora do banco: um vazamento só do banco não permite quebrar as senhas. **Trocar ou perder o pepper invalida todas as senhas**, e os usuários precisam redefinir pelo código.
+- **Rate limit.** Ligado em `development` e `production`, desligado em `test`. Os limites são os padrões do Better Auth: login (`/sign-in/*`) e troca de senha com 3 tentativas a cada 10 s, as rotas de código por e-mail com 3 a cada 60 s, o resto com 100 a cada 10 s. Ao passar do limite, a resposta é 429 com o header `X-Retry-After` (segundos). Os contadores ficam em memória: zeram ao reiniciar e não são divididos entre instâncias. Com mais de uma instância, troque para `storage: 'database'` ou Redis. Chamadas feitas pelo servidor com `auth.api` não passam pelo limite.
+- **IP do cliente.** O Better Auth conta as requisições por IP. O `X-Forwarded-For` não é usado, porque qualquer cliente pode falsificá-lo: o `clientIpMiddleware` grava o `req.ip` do Express no header `x-client-ip`, por cima do que o cliente mandar, e o Better Auth lê só esse header. Sem proxy, o `req.ip` é o endereço da conexão. **Com proxy no deploy** (load balancer, ingress), configure `app.getHttpAdapter().getInstance().set('trust proxy', <número de proxies>)` no `main.ts`. Sem isso, o `req.ip` vira o IP do proxy, e todos os clientes dividem o mesmo contador.
+- **Body parser.** O `main.ts` cria a aplicação com `bodyParser: false`, porque o Better Auth lê o corpo bruto das rotas dele. A lib religa o parser de JSON e de formulário para as outras rotas. Testes e2e precisam de `createNestApplication({ bodyParser: false })`.
+
+**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), gere o schema de novo com o CLI oficial e crie a migration:
+
+```bash
+pnpm dlx auth@<versão do better-auth> generate --config <arquivo que exporta a instância> --output prisma/schema.prisma
+pnpm db:migrate
+```
 
 ### Comunicação entre módulos: Mediator e Queue
 
@@ -209,16 +253,16 @@ Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretament
 - o **Mediator** acorda: o caso de uso avisa que salvou algo, e o relay do outbox do próprio módulo acorda para entregar;
 - a **Queue** entrega: o relay publica a mensagem, e os módulos interessados a consomem.
 
-| Arquivo                                                                     | Papel                                                                                                                                   |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/shared/application/mediator/mediator.interface.ts`                     | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de avisos `MediatorEvents`                            |
-| `src/shared/frameworks-drivers/mediator/in-process-mediator.adapter.ts`     | `InProcessMediator`: a implementação em memória, no mesmo processo                                                                      |
-| `src/shared/application/queue/queue.interface.ts`                           | A porta: `Queue` (`publish`, `consume`), o token `QUEUE` e o mapa de mensagens `QueueMessages`                                          |
-| `src/shared/frameworks-drivers/queue/in-memory-queue.adapter.ts`            | `InMemoryQueue`: a implementação em memória (troque por RabbitMQ ou SQS sem mexer em quem usa a porta)                                  |
-| `src/shared/frameworks-drivers/queue/errors/queue-delivery-failed.error.ts` | `QueueDeliveryFailedError`: a rejeição do `publish` quando algum consumidor falha, com a lista dos erros em `errors`                    |
-| `src/shared/application/monitoring/error-reporter.interface.ts`             | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                                      |
-| `src/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.ts` | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta)                |
-| `test/fakes/shared/fake-mediator.ts` e `test/fakes/shared/fake-queue.ts`    | `FakeMediator` guarda em `notified` o que foi notificado; `FakeQueue` guarda em `published` o que foi publicado e tem `failNextPublish` |
+| Arquivo                                                                                  | Papel                                                                                                                                   |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/shared/application/mediator/mediator.interface.ts`                                  | A porta: `Mediator` (`registerHandler`, `notifyAll`), o token `MEDIATOR` e o mapa de avisos `MediatorEvents`                            |
+| `src/shared/frameworks-drivers/mediator/in-process-mediator.adapter.ts`                  | `InProcessMediator`: a implementação em memória, no mesmo processo                                                                      |
+| `src/shared/application/queue/queue.interface.ts`                                        | A porta: `Queue` (`publish`, `consume`), o token `QUEUE` e o mapa de mensagens `QueueMessages`                                          |
+| `src/shared/frameworks-drivers/queue/in-memory-queue.adapter.ts`                         | `InMemoryQueue`: a implementação em memória (troque por RabbitMQ ou SQS sem mexer em quem usa a porta)                                  |
+| `src/shared/frameworks-drivers/queue/errors/queue-delivery-failed.error.ts`              | `QueueDeliveryFailedError`: a rejeição do `publish` quando algum consumidor falha, com a lista dos erros em `errors`                    |
+| `src/shared/application/monitoring/error-reporter.interface.ts`                          | A porta `ErrorReporter` e o token `ERROR_REPORTER`                                                                                      |
+| `src/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.ts`              | `LoggerErrorReporter`: registra o erro no Logger do Nest (troque por Sentry, por exemplo, sem mexer em quem usa a porta)                |
+| `src/__test__/fakes/shared/fake-mediator.ts` e `src/__test__/fakes/shared/fake-queue.ts` | `FakeMediator` guarda em `notified` o que foi notificado; `FakeQueue` guarda em `published` o que foi publicado e tem `failNextPublish` |
 
 **Como cada uma se comporta:**
 
@@ -244,11 +288,11 @@ Nos dois, os handlers são chamados na ordem em que se inscreveram, e um evento 
 
 Os testes rodam no [Vitest](https://vitest.dev), configurado em `vitest.config.ts` com três projetos:
 
-| Projeto       | Onde ficam os arquivos          | Comando                 | Para quê                                                                                               |
-| ------------- | ------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `unit`        | `test/unit/**/*.spec.ts`        | `pnpm test`             | Regras de negócio isoladas, com fakes no lugar de banco e serviços externos                            |
-| `integration` | `test/integration/**/*.spec.ts` | `pnpm test:integration` | Integração com infraestrutura real (banco, por exemplo). Roda um arquivo por vez, com timeouts maiores |
-| `e2e`         | `test/e2e/**/*.e2e-spec.ts`     | `pnpm test:e2e`         | A API inteira de ponta a ponta, via HTTP                                                               |
+| Projeto       | Onde ficam os arquivos                  | Comando                 | Para quê                                                                                               |
+| ------------- | --------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| `unit`        | `src/__test__/unit/**/*.spec.ts`        | `pnpm test`             | Regras de negócio isoladas, com fakes no lugar de banco e serviços externos                            |
+| `integration` | `src/__test__/integration/**/*.spec.ts` | `pnpm test:integration` | Integração com infraestrutura real (banco, por exemplo). Roda um arquivo por vez, com timeouts maiores |
+| `e2e`         | `src/__test__/e2e/**/*.e2e-spec.ts`     | `pnpm test:e2e`         | A API inteira de ponta a ponta, via HTTP                                                               |
 
 Outros comandos:
 
@@ -261,7 +305,7 @@ Outros comandos:
 
 **Convenções:**
 
-- **Testes fora do `src/`, na pasta `test/`**, como na estrutura original do Nest, separados por tipo (`unit/`, `integration/`, `e2e/`). Dentro de cada tipo, o caminho espelha o `src/`: o teste de `src/configuration/env.ts` fica em `test/unit/configuration/env.spec.ts`. Fakes e builders compartilhados também ficam em `test/`. Nada dessa pasta entra no build.
+- **Testes em `src/__test__/`**, separados por tipo (`unit/`, `integration/`, `e2e/`). Dentro de cada tipo, o caminho espelha o `src/`: o teste de `src/configuration/env.ts` fica em `src/__test__/unit/configuration/env.spec.ts`. Fakes e builders compartilhados ficam em `src/__test__/fakes/`. Nada dessa pasta entra no build (o `tsconfig.build.json` exclui `src/__test__`) nem na cobertura.
 - **Sem globals.** Importe `describe`, `it`, `expect` e `vi` de `vitest` em cada arquivo.
 - **Mocks limpos automaticamente.** `clearMocks: true` equivale a um `vi.clearAllMocks()` antes de cada teste.
 - **Alias `@/`** aponta para `src/` (definido no `paths` do `tsconfig.json`) e funciona nos testes, no `tsc` e no build.
@@ -271,16 +315,16 @@ Outros comandos:
 
 Testes que existem hoje:
 
-| Arquivo                                                                                | O que garante                                                                                                                                                                                 |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `test/unit/configuration/env.spec.ts`                                                  | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                                                                                         |
-| `test/unit/configuration/configuration-env.spec.ts`                                    | O agrupamento das variáveis por assunto (`app`, `database`)                                                                                                                                   |
-| `test/unit/shared/frameworks-drivers/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, `notifyAll` sem esperar e reportando o erro (síncrono ou da Promise) com o nome do evento                                           |
-| `test/unit/shared/frameworks-drivers/queue/in-memory-queue.adapter.spec.ts`            | A Queue: entrega a todas as filas da exchange esperando cada uma, isolamento entre exchanges, rejeição com os erros de todos os consumidores, mensagem congelada sem congelar a do publicador |
-| `test/unit/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger: mensagem e stack de um `Error` (ou o valor legível), com o contexto no fim                                                                                     |
-| `test/e2e/app.e2e-spec.ts`                                                             | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                                                                           |
+| Arquivo                                                                                        | O que garante                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/__test__/unit/configuration/env.spec.ts`                                                  | A validação do ambiente com Zod: conversões, padrões, cada variável obrigatória e cada valor inválido                                                                                         |
+| `src/__test__/unit/configuration/configuration-env.spec.ts`                                    | O agrupamento das variáveis por assunto (`app`, `database`)                                                                                                                                   |
+| `src/__test__/unit/shared/frameworks-drivers/mediator/in-process-mediator.adapter.spec.ts`     | O Mediator: ordem dos handlers, isolamento entre eventos, `notifyAll` sem esperar e reportando o erro (síncrono ou da Promise) com o nome do evento                                           |
+| `src/__test__/unit/shared/frameworks-drivers/queue/in-memory-queue.adapter.spec.ts`            | A Queue: entrega a todas as filas da exchange esperando cada uma, isolamento entre exchanges, rejeição com os erros de todos os consumidores, mensagem congelada sem congelar a do publicador |
+| `src/__test__/unit/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.spec.ts` | O registro de erros no Logger: mensagem e stack de um `Error` (ou o valor legível), com o contexto no fim                                                                                     |
+| `src/__test__/e2e/app.e2e-spec.ts`                                                             | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`)                                                                                                           |
 
-Exemplo de teste unitário, em `test/unit/configuration/configuration-env.spec.ts`:
+Exemplo de teste unitário, em `src/__test__/unit/configuration/configuration-env.spec.ts`:
 
 ```ts
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -317,6 +361,12 @@ A aplicação carrega o `.env` na inicialização, pelo `ConfigModule` do `@nest
 | `POSTGRES_PORT`                                     | `5436`                                                | Porta do Postgres na sua máquina                                                                                                                                 |
 | `DATABASE_URL`                                      | `postgresql://oficina:oficina@localhost:5436/oficina` | Conexão usada pela aplicação e pela CLI do Prisma. Escrita por extenso, sem `${...}`                                                                             |
 | `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET`             | —                                                     | Opcionais. Chaves do [NestJS Observe](https://observe.nestjs.com) (monitoramento), que veio no template. Sem elas, o app roda normalmente e não envia telemetria |
+| `BETTER_AUTH_SECRET`                                | gerado com `openssl rand -base64 32`                  | Assina os cookies e os tokens de sessão. Trocar derruba todas as sessões                                                                                         |
+| `BETTER_AUTH_URL`                                   | `http://localhost:3000`                               | URL pública da API, usada pelo Better Auth para callbacks e checagem de origem                                                                                   |
+| `PASSWORD_PEPPER`                                   | gerado com `openssl rand -base64 32`                  | Segredo do Argon2 nas senhas. Trocar invalida todas as senhas. Use um valor diferente do `BETTER_AUTH_SECRET`                                                    |
+| `EMAIL_FROM`                                        | —                                                     | Remetente verificado no SES (`Nome <endereço>` ou só o endereço)                                                                                                 |
+| `AWS_REGION`                                        | `us-east-1`                                           | Região onde o remetente foi verificado                                                                                                                           |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`        | —                                                     | Em desenvolvimento: chave de um usuário IAM com `ses:SendEmail`. O SDK da AWS lê sozinho, sem passar pela validação. Em produção, use a role do IAM              |
 
 Os valores do `.env.example` são só para desenvolvimento local. Nunca coloque senhas reais nele.
 
@@ -335,18 +385,23 @@ Regras atuais:
 - `DATABASE_URL` é obrigatória e precisa ser uma URL `postgres://` ou `postgresql://`.
 - `POSTGRES_USER`, `POSTGRES_PASSWORD` e `POSTGRES_DB` são obrigatórias.
 - `OBSERVE_APP_KEY` e `OBSERVE_APP_SECRET` são opcionais.
+- `BETTER_AUTH_SECRET` e `PASSWORD_PEPPER` são obrigatórias, com pelo menos 32 caracteres.
+- `BETTER_AUTH_URL` é obrigatória e precisa ser uma URL `http://` ou `https://`.
+- `EMAIL_FROM` e `AWS_REGION` são obrigatórias.
 
 Valor vazio (`PORT=`) conta como variável ausente.
 
 **Leitura agrupada.** O código não lê `process.env` direto. O `src/configuration/configuration-env.ts` agrupa as variáveis por assunto, e cada parte da aplicação lê pelo `ConfigService`:
 
-| Chave                                                   | Variável                                            |
-| ------------------------------------------------------- | --------------------------------------------------- |
-| `app.port`                                              | `PORT` (número, padrão `3000`)                      |
-| `app.env`                                               | `NODE_ENV`                                          |
-| `database.url`                                          | `DATABASE_URL`                                      |
-| `database.user`, `database.password`, `database.dbName` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` |
-| `database.port`                                         | `POSTGRES_PORT` (número, padrão `5436`)             |
+| Chave                                                   | Variável                                                   |
+| ------------------------------------------------------- | ---------------------------------------------------------- |
+| `app.port`                                              | `PORT` (número, padrão `3000`)                             |
+| `app.env`                                               | `NODE_ENV`                                                 |
+| `database.url`                                          | `DATABASE_URL`                                             |
+| `database.user`, `database.password`, `database.dbName` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`        |
+| `database.port`                                         | `POSTGRES_PORT` (número, padrão `5436`)                    |
+| `auth.secret`, `auth.url`, `auth.passwordPepper`        | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PASSWORD_PEPPER` |
+| `email.from`, `email.region`                            | `EMAIL_FROM`, `AWS_REGION`                                 |
 
 ```ts
 const url = configService.get<string>('database.url');
@@ -354,13 +409,18 @@ const url = configService.get<string>('database.url');
 
 As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/configuration/config-module-options.ts`.
 
-**Ao criar uma variável nova:** adicione no schema de `src/configuration/env.ts`, no agrupamento de `src/configuration/configuration-env.ts`, no `.env.example` e nos testes em `test/unit/configuration/`.
+**Ao criar uma variável nova:** adicione no schema de `src/configuration/env.ts`, no agrupamento de `src/configuration/configuration-env.ts`, no `.env.example` e nos testes em `src/__test__/unit/configuration/`.
 
 ### Estrutura atual
 
 ```
 .
 ├── src/
+│   ├── __test__/                # testes (o caminho dentro de cada tipo espelha o src/)
+│   │   ├── fakes/               # fakes compartilhados (ex.: fakes/shared/fake-queue.ts)
+│   │   ├── unit/                # unitários (ex.: unit/modules/authenticate/domain/)
+│   │   ├── integration/         # integração com infraestrutura real
+│   │   └── e2e/                 # ponta a ponta, via HTTP
 │   ├── main.ts                  # cria a aplicação e sobe o servidor HTTP
 │   ├── app.module.ts            # módulo raiz, que importa os demais
 │   ├── configuration/           # configuração da aplicação: variáveis de ambiente
@@ -368,29 +428,26 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │   │   │                        # opções do ConfigModule e Swagger (swagger.ts, /docs)
 │   │   └── errors/              # erros do assunto configuração (InvalidEnvironmentError)
 │   ├── modules/                 # um módulo por contexto delimitado (ver abaixo)
-│   │   └── authenticate/        # estrutura de exemplo, ainda sem código
+│   │   └── authenticate/        # autenticação com Better Auth: login por código, senha com Argon2
 │   └── shared/                  # código compartilhado entre módulos
-│       ├── shared.module.ts     # exporta PrismaService, MEDIATOR, QUEUE e ERROR_REPORTER
+│       ├── shared.module.ts     # exporta PrismaService, MEDIATOR, QUEUE, ERROR_REPORTER e EMAIL_SENDER
 │       ├── application/         # portas (interfaces e tokens de injeção)
 │       │   ├── mediator/        # Mediator, o mapa de avisos MediatorEvents
 │       │   ├── queue/           # Queue, o mapa de mensagens QueueMessages
-│       │   └── monitoring/      # ErrorReporter
+│       │   ├── monitoring/      # ErrorReporter
+│       │   └── email/           # EmailSender
 │       └── frameworks-drivers/  # implementações das portas
 │           ├── database/        # PrismaService
 │           │   └── generated/   # Prisma Client gerado (fora do git)
 │           ├── mediator/        # InProcessMediator
 │           ├── queue/           # InMemoryQueue
 │           │   └── errors/      # QueueDeliveryFailedError
-│           └── monitoring/      # LoggerErrorReporter
-├── test/                        # testes, fora do src/ (o caminho dentro espelha o src/)
-│   ├── fakes/                   # fakes compartilhados (ex.: fakes/shared/fake-queue.ts)
-│   ├── unit/                    # unitários (ex.: unit/modules/authenticate/domain/)
-│   ├── integration/             # integração com infraestrutura real
-│   └── e2e/                     # ponta a ponta, via HTTP
+│           ├── monitoring/      # LoggerErrorReporter
+│           └── email/           # SesEmailSender (Amazon SES) e createEmailSender, que monta o cliente do SES
 ├── docs/
 │   └── comunicacao-entre-modulos.md  # guia: eventos, outbox e consumidor idempotente
 ├── prisma/
-│   └── schema.prisma            # schema do banco (ainda sem models)
+│   └── schema.prisma            # schema do banco (tabelas do Better Auth: user, session, account, verification)
 ├── docker/
 │   └── compose.yml              # Postgres para desenvolvimento
 ├── prisma.config.ts             # configuração da CLI do Prisma
@@ -412,7 +469,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 
 O build gera a pasta `build/`, ignorada pelo git.
 
-**Estrutura de um módulo.** Cada contexto delimitado vira uma pasta em `src/modules/` (monólito modular, como no [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)). Dentro de cada módulo, as camadas seguem a Clean Architecture da referência da FIAP. O `authenticate` está criado só com as pastas, como modelo para os próximos:
+**Estrutura de um módulo.** Cada contexto delimitado vira uma pasta em `src/modules/` (monólito modular, como no [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)). Dentro de cada módulo, as camadas seguem a Clean Architecture da referência da FIAP. O `authenticate` foi o primeiro a ganhar código e serve de exemplo:
 
 ```
 src/modules/<módulo>/
@@ -426,7 +483,7 @@ src/modules/<módulo>/
 │   ├── dtos/               # entrada e saída dos casos de uso (dados simples, sem decorator)
 │   └── use-cases/          # um arquivo por caso de uso
 ├── interface-adapters/
-│   ├── controllers/        # rotas do Nest e DTOs de HTTP (class-validator, @ApiProperty, Zod)
+│   ├── controllers/        # rotas do Nest e DTOs de HTTP em controllers/dtos/ (class-validator, @ApiProperty)
 │   └── presenters/         # transformam a saída do caso de uso na resposta da API
 ├── frameworks-drivers/
 │   ├── database/           # repositórios e DAOs com Prisma
@@ -434,9 +491,9 @@ src/modules/<módulo>/
 │   └── subscribers/        # consumidores da Queue (eventos de outros módulos)
 └── integration-events/     # contratos dos eventos que o módulo publica (MediatorEvents e QueueMessages)
 
-test/unit/modules/<módulo>/          # domain/ e application/, com fakes
-test/integration/modules/<módulo>/   # frameworks-drivers/, com Postgres real
-test/e2e/modules/<módulo>/           # as rotas do módulo via HTTP
+src/__test__/unit/modules/<módulo>/          # domain/ e application/, com fakes
+src/__test__/integration/modules/<módulo>/   # frameworks-drivers/, com Postgres real
+src/__test__/e2e/modules/<módulo>/           # as rotas do módulo via HTTP
 ```
 
 As dependências apontam para dentro: `frameworks-drivers` → `interface-adapters` → `application` → `domain`. O `domain` não depende de nada (nem de Nest, nem de Prisma), e o caso de uso conhece só as portas e os DTOs dele. Um módulo nunca importa classes de outro módulo: a comunicação é pela interface pública ou por evento, como explica o guia [docs/comunicacao-entre-modulos.md](docs/comunicacao-entre-modulos.md).
@@ -490,20 +547,20 @@ Nada além do [passo a passo de inicialização](#passo-a-passo): o `pnpm instal
 
 Cada comando existe como script do `package.json` e como task do mise. Os dois fazem exatamente a mesma coisa: use o que preferir.
 
-| pnpm                    | mise                        | O que faz                                                                                    |
-| ----------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
-| `pnpm lint`             | `mise run lint`             | Roda o ESLint em `src/` e `test/`. Falha com qualquer erro **ou aviso** (`--max-warnings=0`) |
-| `pnpm lint:fix`         | `mise run lint:fix`         | Corrige automaticamente o que o ESLint souber corrigir                                       |
-| `pnpm format`           | `mise run format`           | Formata `src/` e `test/` com o Prettier                                                      |
-| `pnpm format:check`     | `mise run format:check`     | Confere a formatação sem alterar arquivos                                                    |
-| `pnpm typecheck`        | `mise run typecheck`        | Checa os tipos (`tsc --noEmit`)                                                              |
-| `pnpm test`             | `mise run test`             | Testes unitários                                                                             |
-| `pnpm test:integration` | `mise run test:integration` | Testes de integração                                                                         |
-| `pnpm test:e2e`         | `mise run test:e2e`         | Testes end-to-end                                                                            |
-| `pnpm test:all`         | `mise run test:all`         | Todos os testes                                                                              |
-| `pnpm test:cov`         | `mise run test:cov`         | Todos os testes com cobertura (mínimo de 90%)                                                |
-| `pnpm audit:deps`       | `mise run audit:deps`       | Falha se houver vulnerabilidade **alta ou crítica** em qualquer dependência                  |
-| `pnpm validate`         | `mise run validate`         | Roda tudo o que o pre-commit roda: lint → typecheck → todos os testes → auditoria            |
+| pnpm                    | mise                        | O que faz                                                                                            |
+| ----------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `pnpm lint`             | `mise run lint`             | Roda o ESLint em `src/`, testes incluídos. Falha com qualquer erro **ou aviso** (`--max-warnings=0`) |
+| `pnpm lint:fix`         | `mise run lint:fix`         | Corrige automaticamente o que o ESLint souber corrigir                                               |
+| `pnpm format`           | `mise run format`           | Formata `src/`, testes incluídos, com o Prettier                                                     |
+| `pnpm format:check`     | `mise run format:check`     | Confere a formatação sem alterar arquivos                                                            |
+| `pnpm typecheck`        | `mise run typecheck`        | Checa os tipos (`tsc --noEmit`)                                                                      |
+| `pnpm test`             | `mise run test`             | Testes unitários                                                                                     |
+| `pnpm test:integration` | `mise run test:integration` | Testes de integração                                                                                 |
+| `pnpm test:e2e`         | `mise run test:e2e`         | Testes end-to-end                                                                                    |
+| `pnpm test:all`         | `mise run test:all`         | Todos os testes                                                                                      |
+| `pnpm test:cov`         | `mise run test:cov`         | Todos os testes com cobertura (mínimo de 90%)                                                        |
+| `pnpm audit:deps`       | `mise run audit:deps`       | Falha se houver vulnerabilidade **alta ou crítica** em qualquer dependência                          |
+| `pnpm validate`         | `mise run validate`         | Roda tudo o que o pre-commit roda: lint → typecheck → todos os testes → auditoria                    |
 
 Para listar as tasks do mise com descrição: `mise tasks`.
 
@@ -525,7 +582,7 @@ Se qualquer etapa do commit falhar, **o commit não é criado**. Seus arquivos e
 git commit -m "feat: cria cadastro de clientes"
 │
 ├─ pre-commit (.husky/pre-commit)
-│   ├─ 1. pnpm exec lint-staged   → Prettier nos .ts em stage de src/ e test/
+│   ├─ 1. pnpm exec lint-staged   → Prettier nos .ts em stage de src/
 │   │                               (os arquivos formatados voltam ao stage sozinhos)
 │   └─ 2. pnpm validate
 │        ├─ pnpm lint             → ESLint, zero erros e zero avisos
@@ -544,7 +601,7 @@ As etapas do `validate` rodam em sequência e param na primeira falha.
 ```
 $ git commit -m "feat: calcula total da ordem de serviço"
 ✔ Running tasks for staged files...
-$ eslint src/ test/ --max-warnings=0
+$ eslint src/ --max-warnings=0
 
 src/ordem/ordem.service.ts
   12:5  error  Unexpected console statement  no-console

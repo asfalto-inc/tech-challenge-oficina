@@ -18,3 +18,8 @@ coverage
 # logs e sistema
 *.log
 .DS_Store
+
+# arquivos de IA (instruções e skills de agentes): ficam só na máquina de cada um
+CLAUDE.md
+AGENTS.md
+.claude/

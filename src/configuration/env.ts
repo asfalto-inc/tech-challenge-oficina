@@ -16,6 +16,11 @@ const envSchema = z.object({
   POSTGRES_DB: requiredString,
   OBSERVE_APP_KEY: requiredString.optional(),
   OBSERVE_APP_SECRET: requiredString.optional(),
+  BETTER_AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_URL: z.url({ protocol: /^https?$/ }),
+  PASSWORD_PEPPER: z.string().min(32),
+  EMAIL_FROM: requiredString,
+  AWS_REGION: requiredString,
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -10,6 +10,15 @@ export default () => ({
     dbName: process.env.POSTGRES_DB,
     port: _toNumber(process.env.POSTGRES_PORT, 5436),
   },
+  auth: {
+    secret: process.env.BETTER_AUTH_SECRET,
+    url: process.env.BETTER_AUTH_URL,
+    passwordPepper: process.env.PASSWORD_PEPPER,
+  },
+  email: {
+    from: process.env.EMAIL_FROM,
+    region: process.env.AWS_REGION,
+  },
 });
 
 function _toNumber(value: string | undefined, fallback: number): number {

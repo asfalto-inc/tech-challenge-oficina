@@ -6,7 +6,7 @@ pnpm = "12.30.1"
 # Uso: mise run <task>  (ex.: mise run lint). Liste todas com: mise tasks
 
 [tasks.lint]
-description = "Roda o ESLint em src/ e test/ (falha com qualquer aviso)"
+description = "Roda o ESLint em src/, testes incluídos (falha com qualquer aviso)"
 run = "pnpm lint"
 
 [tasks."lint:fix"]
@@ -14,7 +14,7 @@ description = "Corrige automaticamente o que o ESLint souber corrigir"
 run = "pnpm lint:fix"
 
 [tasks.format]
-description = "Formata src/ e test/ com o Prettier"
+description = "Formata src/, testes incluídos, com o Prettier"
 run = "pnpm format"
 
 [tasks."format:check"]
@@ -26,15 +26,15 @@ description = "Checa os tipos com o TypeScript, sem gerar build"
 run = "pnpm typecheck"
 
 [tasks.test]
-description = "Roda os testes unitários (src/**/tests/unit)"
+description = "Roda os testes unitários (src/__test__/unit)"
 run = "pnpm test"
 
 [tasks."test:integration"]
-description = "Roda os testes de integração (src/**/tests/integration)"
+description = "Roda os testes de integração (src/__test__/integration)"
 run = "pnpm test:integration"
 
 [tasks."test:e2e"]
-description = "Roda os testes end-to-end (test/)"
+description = "Roda os testes end-to-end (src/__test__/e2e)"
 run = "pnpm test:e2e"
 
 [tasks."test:all"]
