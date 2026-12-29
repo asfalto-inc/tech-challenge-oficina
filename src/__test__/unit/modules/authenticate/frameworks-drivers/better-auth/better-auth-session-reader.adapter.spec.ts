@@ -1,21 +1,21 @@
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BetterAuth } from '@/modules/authenticate/frameworks-drivers/better-auth/auth.js';
-import { BetterAuthSessionReader } from '@/modules/authenticate/frameworks-drivers/better-auth/better-auth-session-reader.adapter.js';
+import { BetterAuthSessionReaderAdapter } from '@/modules/authenticate/frameworks-drivers/better-auth/better-auth-session-reader.adapter.js';
 import { makeAuthenticatedUser } from '../../../../../utils/shared/make-authenticated-user.js';
 import { makeBetterAuth } from '../../../../../utils/modules/authenticate/make-better-auth.js';
 
 const HEADERS = { cookie: 'better-auth.session_token=session-token' };
 
-let sut: BetterAuthSessionReader;
+let sut: BetterAuthSessionReaderAdapter;
 let auth: BetterAuth;
 
 beforeEach(() => {
   auth = makeBetterAuth();
-  sut = new BetterAuthSessionReader(new AuthService({ auth }));
+  sut = new BetterAuthSessionReaderAdapter(new AuthService({ auth }));
 });
 
-describe('BetterAuthSessionReader', () => {
+describe('BetterAuthSessionReaderAdapter', () => {
   it('should read the session from the cookie of the request', async () => {
     const getSessionSpy = vi
       .spyOn(auth.api, 'getSession')
@@ -36,11 +36,11 @@ describe('BetterAuthSessionReader', () => {
   });
 
   it('should return only the user fields the application knows', async () => {
-    stubSessionWithRole('employee');
+    stubSessionWithRole('mechanic');
 
     const user = await sut.read(HEADERS);
 
-    expect(user).toStrictEqual(makeAuthenticatedUser({ role: 'employee' }));
+    expect(user).toStrictEqual(makeAuthenticatedUser({ role: 'mechanic' }));
   });
 
   it.each([{ role: null }, { role: undefined }, { role: 'superuser' }])(
