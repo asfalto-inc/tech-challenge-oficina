@@ -1,12 +1,11 @@
 import type { Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  CLIENT_IP_HEADER,
-  clientIpMiddleware,
-} from '@/modules/authenticate/frameworks-drivers/better-auth/client-ip.middleware.js';
+import { clientIpMiddleware } from '@/modules/authenticate/frameworks-drivers/better-auth/client-ip.middleware.js';
+
+const CLIENT_IP_HEADER = 'x-client-ip';
 
 describe('clientIpMiddleware', () => {
-  it('should replace a client-sent IP header with the address Express resolved', () => {
+  it('should replace a client-sent x-client-ip header with the address Express resolved', () => {
     const req = {
       ip: '203.0.113.7',
       headers: { [CLIENT_IP_HEADER]: '198.51.100.1' },

@@ -13,6 +13,8 @@ export default defineConfig(
       'dist',
       'build',
       'coverage',
+      'reports',
+      '.stryker-tmp',
       'src/shared/frameworks-drivers/database/generated',
     ],
   },
