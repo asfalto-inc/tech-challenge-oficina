@@ -38,7 +38,6 @@ export default defineConfig({
         'src/**/*.interface.ts',
         'src/**/index.ts',
         'src/main.ts',
-        'src/modules/*/frameworks-drivers/cli/**',
       ],
       thresholds: {
         lines: 90,
