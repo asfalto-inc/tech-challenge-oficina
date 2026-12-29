@@ -2,11 +2,31 @@
 node = "26.15.1"
 pnpm = "12.30.1"
 
-# Atalhos de qualidade de código: cada task chama o script de mesmo nome do package.json.
+# Cada task chama o script de mesmo nome do package.json.
 # Uso: mise run <task>  (ex.: mise run lint). Liste todas com: mise tasks
 
+# Aplicação
+
+[tasks."start:dev"]
+description = "Sobe a API em modo desenvolvimento, reiniciando a cada alteração"
+run = "pnpm start:dev"
+
+[tasks."start:debug"]
+description = "Sobe a API em modo desenvolvimento com o debugger do Node"
+run = "pnpm start:debug"
+
+[tasks.build]
+description = "Compila a aplicação para build/"
+run = "pnpm build"
+
+[tasks."start:prod"]
+description = "Roda a versão compilada (rode mise run build antes)"
+run = "pnpm start:prod"
+
+# Qualidade de código
+
 [tasks.lint]
-description = "Roda o ESLint em src/, testes incluídos (falha com qualquer aviso)"
+description = "Roda o ESLint em src/ e scripts/, testes incluídos (falha com qualquer aviso)"
 run = "pnpm lint"
 
 [tasks."lint:fix"]
@@ -14,7 +34,7 @@ description = "Corrige automaticamente o que o ESLint souber corrigir"
 run = "pnpm lint:fix"
 
 [tasks.format]
-description = "Formata src/, testes incluídos, com o Prettier"
+description = "Formata src/ e scripts/, testes incluídos, com o Prettier"
 run = "pnpm format"
 
 [tasks."format:check"]
@@ -28,6 +48,22 @@ run = "pnpm typecheck"
 [tasks.test]
 description = "Roda os testes unitários (src/__test__/unit)"
 run = "pnpm test"
+
+[tasks."test:watch"]
+description = "Roda os testes unitários em modo watch"
+run = "pnpm test:watch"
+
+[tasks."test:debug"]
+description = "Roda os testes com o inspector do Node, para depurar"
+run = "pnpm test:debug"
+
+[tasks."test:mutation"]
+description = "Roda o Stryker (teste de mutação) nos testes unitários; relatório em reports/mutation/index.html"
+run = "pnpm test:mutation"
+
+[tasks."test:mutation:report"]
+description = "Abre no navegador o último relatório do Stryker (reports/mutation/index.html)"
+run = "pnpm test:mutation:report"
 
 [tasks."test:integration"]
 description = "Roda os testes de integração (src/__test__/integration)"
@@ -96,3 +132,9 @@ run = "pnpm db:migrate"
 [tasks."db:studio"]
 description = "Abre o Prisma Studio para navegar pelos dados"
 run = "pnpm db:studio"
+
+# Autenticação
+
+[tasks."auth:create-manager"]
+description = "Cria o primeiro gestor (precisa do banco migrado). Uso: mise run auth:create-manager -- --name \"Nome\" --email gestor@oficina.com --password \"senha-forte\""
+run = "pnpm auth:create-manager"
