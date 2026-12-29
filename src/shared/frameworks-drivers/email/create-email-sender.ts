@@ -1,11 +1,24 @@
-import { SESv2Client } from '@aws-sdk/client-sesv2';
 import type { ConfigService } from '@nestjs/config';
+import { createTransport } from 'nodemailer';
 import type { EmailSender } from '@/shared/application/email/email-sender.interface.js';
-import { SesEmailSender } from '@/shared/frameworks-drivers/email/ses-email-sender.adapter.js';
+import { NodemailerEmailSenderAdapter } from '@/shared/frameworks-drivers/email/nodemailer-email-sender.adapter.js';
+
+const IMPLICIT_TLS_PORT = 465;
 
 export function createEmailSender(config: ConfigService): EmailSender {
-  return new SesEmailSender(
-    new SESv2Client({ region: config.getOrThrow<string>('email.region') }),
+  const port = config.getOrThrow<number>('email.smtp.port');
+  const transporter = createTransport({
+    host: config.getOrThrow<string>('email.smtp.host'),
+    port,
+    secure: port === IMPLICIT_TLS_PORT,
+    auth: {
+      user: config.getOrThrow<string>('email.smtp.user'),
+      pass: config.getOrThrow<string>('email.smtp.password'),
+    },
+  });
+
+  return new NodemailerEmailSenderAdapter(
+    transporter,
     config.getOrThrow<string>('email.from'),
   );
 }

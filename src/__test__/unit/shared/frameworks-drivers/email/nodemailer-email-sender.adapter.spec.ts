@@ -7,7 +7,7 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { NodemailerEmailSender } from '@/shared/frameworks-drivers/email/nodemailer-email-sender.adapter.js';
+import { NodemailerEmailSenderAdapter } from '@/shared/frameworks-drivers/email/nodemailer-email-sender.adapter.js';
 
 const EMAIL_FROM = 'Oficina <nao-responda@oficina.com.br>';
 const MESSAGE = {
@@ -16,17 +16,17 @@ const MESSAGE = {
   text: 'Seu código: 123456',
 };
 
-let sut: NodemailerEmailSender;
+let sut: NodemailerEmailSenderAdapter;
 let transporter: Transporter;
 let sendMailSpy: MockInstance<Transporter['sendMail']>;
 
 beforeEach(() => {
   transporter = createTransport({ jsonTransport: true });
   sendMailSpy = vi.spyOn(transporter, 'sendMail');
-  sut = new NodemailerEmailSender(transporter, EMAIL_FROM);
+  sut = new NodemailerEmailSenderAdapter(transporter, EMAIL_FROM);
 });
 
-describe('NodemailerEmailSender', () => {
+describe('NodemailerEmailSenderAdapter', () => {
   it('should send one message from the configured address with only the text body', async () => {
     await sut.send(MESSAGE);
 

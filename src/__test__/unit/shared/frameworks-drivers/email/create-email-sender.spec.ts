@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { describe, expect, it, vi } from 'vitest';
 import { createEmailSender } from '@/shared/frameworks-drivers/email/create-email-sender.js';
-import { NodemailerEmailSender } from '@/shared/frameworks-drivers/email/nodemailer-email-sender.adapter.js';
+import { NodemailerEmailSenderAdapter } from '@/shared/frameworks-drivers/email/nodemailer-email-sender.adapter.js';
 
 vi.mock('nodemailer', async (importOriginal) => {
   const actual = await importOriginal<typeof nodemailer>();
@@ -33,7 +33,7 @@ describe('createEmailSender', () => {
 
       const emailSender = createEmailSender(config);
 
-      expect(emailSender).toBeInstanceOf(NodemailerEmailSender);
+      expect(emailSender).toBeInstanceOf(NodemailerEmailSenderAdapter);
       expect(nodemailer.createTransport).toHaveBeenCalledExactlyOnceWith({
         host: 'smtp.example.com',
         port,
