@@ -18,4 +18,4 @@ NestJS 12 modular monolith for the FIAP Postech Tech Challenge (phase 1): a serv
 
 - Before writing, changing or reviewing a test, load the `writing-vitest-tests` skill (`.claude/skills/writing-vitest-tests/`): it holds the general reasoning.
 - The repo-specific rules live in `README.md`, section "Testes" ("Regras dos testes" and "Como a integração prepara o ambiente"), because this file and `.claude/` are git-ignored and never reach the team. Follow them as written; when a rule changes, change it there.
-- Reference specs: `src/__test__/unit/shared/interface-adapters/auth/auth.guard.spec.ts` (unit, fake + `sut`) and `src/__test__/integration/modules/authenticate/interface-adapters/controllers/profile.controller.spec.ts` (HTTP through `startApp`, state read through `prismaService`).
+- Reference specs: `src/__test__/unit/shared/interface-adapters/auth/auth.guard.spec.ts` (unit, fake + `sut`) and `src/__test__/integration/modules/authenticate/interface-adapters/controllers/account.controller.spec.ts` (HTTP through `startApp`, state read through `prismaService`).
