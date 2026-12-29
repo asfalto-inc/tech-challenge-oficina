@@ -343,7 +343,7 @@ export class StockEventsSubscriber implements OnModuleInit {
 }
 ```
 
-O módulo precisa importar o `SharedModule` para receber a `QUEUE`. O Nest cria uma instância só, então todos os módulos usam a mesma Queue. Cada módulo consumidor usa um nome de fila próprio (`:stock`, `:identity`), como uma fila por consumidor no RabbitMQ.
+O módulo precisa importar o `SharedModule` para receber a `QUEUE`. O Nest cria uma instância só, então todos os módulos usam a mesma Queue. Cada módulo consumidor usa um nome de fila próprio (`:stock`, `:authenticate`), como uma fila por consumidor no RabbitMQ.
 
 ### 6.2 O agregado do consumidor guarda a última versão aplicada
 
@@ -489,5 +489,5 @@ Uma diferença de comportamento a conhecer: na Queue em memória, se um consumid
 
 - [C4 - Componentes](https://architeturefiap.atlassian.net/wiki/spaces/TC/pages/360449/C4+-+Componentes): a decisão do outbox e do consumidor idempotente.
 - [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd): a referência de arquitetura (BuildingBlocks/EventBus, outbox e inbox por módulo).
-- lusiana-estoque (repositório privado): o mesmo desenho, com `InProcessMediator`, `SearchIndexOutboxScheduler`, `SearchIndexOutboxProcessor` e `RabbitMQAdapter`.
+- lusiana-estoque (repositório privado): o mesmo desenho, com `InProcessMediatorAdapter`, `SearchIndexOutboxScheduler`, `SearchIndexOutboxProcessor` e `RabbitMQAdapter`.
 - `README.md`, seção "Comunicação entre módulos: Mediator e Queue": o que cada peça já faz hoje.

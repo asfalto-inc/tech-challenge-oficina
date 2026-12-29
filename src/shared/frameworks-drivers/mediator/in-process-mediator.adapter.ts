@@ -10,7 +10,7 @@ import {
 } from '@/shared/application/monitoring/error-reporter.interface.js';
 
 @Injectable()
-export class InProcessMediator<
+export class InProcessMediatorAdapter<
   Events extends object = MediatorEvents,
 > implements Mediator<Events> {
   private readonly handlersByEvent = new Map<

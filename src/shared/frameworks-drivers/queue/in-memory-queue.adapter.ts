@@ -7,7 +7,7 @@ import type {
 import { QueueDeliveryFailedError } from './errors/queue-delivery-failed.error.js';
 
 @Injectable()
-export class InMemoryQueue<
+export class InMemoryQueueAdapter<
   Messages extends object = QueueMessages,
 > implements Queue<Messages> {
   private readonly consumersByExchange = new Map<

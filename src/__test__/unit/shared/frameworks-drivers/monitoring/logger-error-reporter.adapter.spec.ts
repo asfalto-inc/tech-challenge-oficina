@@ -8,23 +8,23 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { LoggerErrorReporter } from '@/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.js';
+import { LoggerErrorReporterAdapter } from '@/shared/frameworks-drivers/monitoring/logger-error-reporter.adapter.js';
 
-let sut: LoggerErrorReporter;
+let sut: LoggerErrorReporterAdapter;
 let errorSpy: MockInstance;
 
 beforeEach(() => {
   errorSpy = vi
     .spyOn(Logger.prototype, 'error')
     .mockImplementation(() => undefined);
-  sut = new LoggerErrorReporter();
+  sut = new LoggerErrorReporterAdapter();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('LoggerErrorReporter', () => {
+describe('LoggerErrorReporterAdapter', () => {
   it('should log the message and the stack of an Error', () => {
     const failure = new Error('database is down');
 
@@ -34,6 +34,14 @@ describe('LoggerErrorReporter', () => {
       'database is down',
       failure.stack,
     );
+  });
+
+  it('should log under the ErrorReporter context', () => {
+    sut.report(new Error('database is down'));
+
+    expect(errorSpy.mock.contexts[0]).toMatchObject({
+      context: 'ErrorReporter',
+    });
   });
 
   it('should log a readable representation of a value that is not an Error', () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { QueueDeliveryFailedError } from '@/shared/frameworks-drivers/queue/errors/queue-delivery-failed.error.js';
-import { InMemoryQueue } from '@/shared/frameworks-drivers/queue/in-memory-queue.adapter.js';
+import { InMemoryQueueAdapter } from '@/shared/frameworks-drivers/queue/in-memory-queue.adapter.js';
 
 type ServiceEstimateApproved = {
   eventId: string;
@@ -13,14 +13,15 @@ type TestMessages = {
   'work-orders.service-estimate-approved': ServiceEstimateApproved;
   'work-orders.service-estimate-approved.v2': { eventId: string };
   'customers.customer-registered': { customerId: string };
+  'customers.customer-updated': { customerId: string; phone: string | null };
 };
 
 const APPROVED = 'work-orders.service-estimate-approved';
 
-let sut: InMemoryQueue<TestMessages>;
+let sut: InMemoryQueueAdapter<TestMessages>;
 
 beforeEach(() => {
-  sut = new InMemoryQueue<TestMessages>();
+  sut = new InMemoryQueueAdapter<TestMessages>();
 });
 
 function serviceEstimateApproved(): ServiceEstimateApproved {
@@ -38,7 +39,7 @@ function settle(): Promise<void> {
   });
 }
 
-describe('InMemoryQueue', () => {
+describe('InMemoryQueueAdapter', () => {
   it('should deliver the message to every queue of the exchange, waiting for each one, in the order they started consuming', async () => {
     const calls: string[] = [];
     await sut.consume(`${APPROVED}:stock`, async ({ workOrderVersion }) => {
@@ -123,6 +124,22 @@ describe('InMemoryQueue', () => {
     ).rejects.toMatchObject({ errors: [expect.any(TypeError)] });
 
     expect(received).toEqual([serviceEstimateApproved()]);
+  });
+
+  it('should deliver a message that has null fields', async () => {
+    const received: unknown[] = [];
+    await sut.consume('customers.customer-updated:notifications', (message) => {
+      received.push(message);
+
+      return Promise.resolve();
+    });
+
+    await sut.publish('customers.customer-updated', {
+      customerId: 'customer-1',
+      phone: null,
+    });
+
+    expect(received).toEqual([{ customerId: 'customer-1', phone: null }]);
   });
 
   it('should leave the object of whoever published untouched and changeable', async () => {

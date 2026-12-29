@@ -6,7 +6,7 @@ import type {
 } from '@/shared/application/monitoring/error-reporter.interface.js';
 
 @Injectable()
-export class LoggerErrorReporter implements ErrorReporter {
+export class LoggerErrorReporterAdapter implements ErrorReporter {
   private readonly logger = new Logger('ErrorReporter');
 
   report(error: unknown, context?: ErrorContext): void {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { InProcessMediator } from '@/shared/frameworks-drivers/mediator/in-process-mediator.adapter.js';
+import { InProcessMediatorAdapter } from '@/shared/frameworks-drivers/mediator/in-process-mediator.adapter.js';
 import { FakeErrorReporter } from '../../../../fakes/shared/fake-error-reporter.js';
 
 type TestEvents = {
@@ -11,12 +11,12 @@ const APPROVED = 'work-orders.service-estimate-approved';
 const WORK_ORDER_ID = '0d4c5a52-8f43-4d43-9a3e-6f1f0c3b2a11';
 const SERVICE_ESTIMATE_APPROVED = { workOrderId: WORK_ORDER_ID };
 
-let sut: InProcessMediator<TestEvents>;
+let sut: InProcessMediatorAdapter<TestEvents>;
 let errorReporter: FakeErrorReporter;
 
 beforeEach(() => {
   errorReporter = new FakeErrorReporter();
-  sut = new InProcessMediator<TestEvents>(errorReporter);
+  sut = new InProcessMediatorAdapter<TestEvents>(errorReporter);
 });
 
 function settle(): Promise<void> {
@@ -25,7 +25,7 @@ function settle(): Promise<void> {
   });
 }
 
-describe('InProcessMediator', () => {
+describe('InProcessMediatorAdapter', () => {
   it('should call every handler of the event with the payload, in the order they registered', () => {
     const calls: string[] = [];
     sut.registerHandler(APPROVED, ({ workOrderId }) => {
