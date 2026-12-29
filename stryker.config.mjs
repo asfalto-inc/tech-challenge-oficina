@@ -4,6 +4,7 @@ const config = {
   testRunner: 'vitest',
   plugins: ['@stryker-mutator/vitest-runner'],
   vitest: { configFile: 'vitest.mutation.config.ts' },
+  ignorePatterns: ['.claude'],
   mutate: [
     'src/**/*.ts',
     '!src/__test__/**',

@@ -30,9 +30,9 @@ async function sessionIpAfterSignIn(
     },
     body: JSON.stringify({ email, password: PASSWORD }),
   });
-  const session = await testApp.prismaService.session.findFirstOrThrow({
-    where: { user: { email } },
-  });
+  const session = await testApp.orm.auth.Session.firstOrThrow((row) =>
+    row.user.some({ email }),
+  );
 
   return session.ipAddress;
 }

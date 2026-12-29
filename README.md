@@ -34,7 +34,7 @@ Tech challenge da primeira fase da Postech da FIAP.
 
 ## Como inicializar o projeto
 
-API em [NestJS](https://nestjs.com) 12 com TypeScript 6, ESM e pnpm. Por enquanto é a base do projeto: fluxo de qualidade de código, Postgres no Docker, Prisma (ainda sem models) e Swagger já configurados.
+API em [NestJS](https://nestjs.com) 12 com TypeScript 6, ESM e pnpm. Por enquanto é a base do projeto: fluxo de qualidade de código, Postgres no Docker, Prisma 8 e Swagger já configurados.
 
 ### Pré-requisitos
 
@@ -101,7 +101,6 @@ cp .env.example .env
 openssl rand -base64 32
 
 # 7. Instalar as dependências. Também ativa os hooks do git ("prepare")
-#    e gera o Prisma Client em src/shared/frameworks-drivers/database/generated ("postinstall")
 pnpm install
 
 # 8. Subir o Postgres no Docker e conferir se ficou "healthy"
@@ -169,23 +168,31 @@ O Postgres não tem versões LTS: cada versão principal recebe correções por 
 | `pnpm docker:down:volumes` | `mise run docker:down:volumes` | ⚠️ **Apaga os dados**: remove o container e o volume |
 | `pnpm docker:reset`        | `mise run docker:reset`        | ⚠️ **Apaga os dados** e sobe um Postgres vazio       |
 
-**Prisma 7** é o ORM. Por enquanto ele está só instalado e conectado à aplicação, **sem nenhum model**:
+**Prisma 8** é o ORM. O schema continua em `prisma/schema/`, no formato do Prisma 7, e o Prisma gera dele o **contrato** (`contract.json` e `contract.d.ts`), que substitui o antigo Prisma Client:
 
-| Arquivo                                                    | Papel                                                                                                                                                             |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prisma/schema/`                                           | Schema do banco, um arquivo por módulo: `main.prisma` tem o generator e o datasource (com a lista `schemas` do Postgres), e cada módulo tem o seu (`auth.prisma`) |
-| `prisma.config.ts`                                         | Configuração da CLI do Prisma: caminho do schema, das migrations e a `DATABASE_URL` (lida do `.env`)                                                              |
-| `src/shared/frameworks-drivers/database/generated/`        | Prisma Client gerado. **Não edite e não versione** (está no `.gitignore`)                                                                                         |
-| `src/shared/frameworks-drivers/database/prisma.service.ts` | `PrismaService`: o client como provider do Nest, conectando pelo adapter `@prisma/adapter-pg` na URL de `database.url` (ConfigService)                            |
-| `src/shared/shared.module.ts`                              | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                                              |
+| Arquivo                                                    | Quem escreve | Papel                                                                                                                                                                                             |
+| ---------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prisma/schema/`                                           | Você         | Schema do banco, um arquivo por módulo: `main.prisma` tem o datasource (com a lista `schemas` do Postgres), e cada módulo tem o seu (`auth.prisma`). O bloco `generator` é ignorado pelo Prisma 8 |
+| `prisma.config.ts`                                         | Você         | Configuração da CLI do Prisma: caminho do schema e do contrato, e a `DATABASE_URL` (lida do `.env`)                                                                                               |
+| `src/shared/frameworks-drivers/database/prisma.service.ts` | Você         | `PrismaService`: o client como provider do Nest, em `prismaService.db`, conectado na URL de `database.url` (ConfigService)                                                                        |
+| `src/shared/shared.module.ts`                              | Você         | `SharedModule`, que exporta o `PrismaService` para os outros módulos                                                                                                                              |
+| `src/shared/frameworks-drivers/database/generated/`        | Prisma       | O contrato: `contract.json` é lido pelo client, e `contract.d.ts` tem os tipos. **Não edite, mas versione**: o `pnpm install` não gera de novo                                                    |
+| `migrations/app/<data>_<nome>/`                            | Prisma       | Uma migration: `migration.ts` tem as operações para revisar, `ops.json` é o que roda no banco e `migration.json` diz de qual versão do schema ela parte e em qual chega                           |
+| `migrations/app/refs/db.json`                              | Prisma       | A versão do schema em que está o banco de desenvolvimento. A próxima migration parte dela                                                                                                         |
+| `migrations/snapshots/`                                    | Prisma       | Uma cópia do contrato para cada versão do schema                                                                                                                                                  |
 
-| Comando                | mise                       | O que faz                                                                                                        |
-| ---------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `pnpm prisma:generate` | `mise run prisma:generate` | Gera o client de novo. Rode sempre que alterar um arquivo de `prisma/schema/` (o `pnpm install` já roda sozinho) |
-| `pnpm db:migrate`      | `mise run db:migrate`      | Cria uma migration a partir do schema e aplica no banco (precisa do Postgres no ar)                              |
-| `pnpm db:studio`       | `mise run db:studio`       | Abre o Prisma Studio para navegar pelos dados                                                                    |
+| Comando                                       | mise                  | O que faz                                                                       |
+| --------------------------------------------- | --------------------- | ------------------------------------------------------------------------------- |
+| `pnpm prisma contract emit`                   |                       | Gera o contrato de novo. Rode sempre que alterar um arquivo de `prisma/schema/` |
+| `pnpm prisma migration plan --name <mudança>` |                       | Cria a migration da mudança, sem tocar no banco                                 |
+| `pnpm db:migrate`                             | `mise run db:migrate` | Aplica as migrations no banco do `.env` (precisa do Postgres no ar)             |
+| `pnpm db:studio`                              | `mise run db:studio`  | Abre o Prisma Studio para navegar pelos dados                                   |
 
-Para usar o banco em um módulo, importe o `SharedModule` e injete o `PrismaService`:
+Para mudar o banco, edite o schema e rode os três primeiros comandos, nessa ordem. Versione juntos o schema, o contrato e a pasta `migrations/`.
+
+**Banco local criado com o Prisma 7.** Rode uma vez `pnpm prisma db sign`. Ele confere se as tabelas batem com o contrato e registra isso no banco, sem mexer nas tabelas nem nos dados. Se ele recusar, as tabelas são de uma versão antiga do schema ou não existem: o `pnpm prisma db update` ajusta o banco e pergunta antes de apagar qualquer dado. Um banco vazio não precisa de nada disso: o `pnpm db:migrate` cria tudo.
+
+Para usar o banco em um módulo, importe o `SharedModule` e injete o `PrismaService`. Os models ficam em `db.orm.<schema do Postgres>`:
 
 ```ts
 @Injectable()
@@ -193,7 +200,11 @@ export class ClientesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   findById(id: string) {
-    return this.prisma.cliente.findUnique({ where: { id } }); // depois de criar o model Cliente
+    return this.clientes.first({ id });
+  }
+
+  private get clientes() {
+    return this.prisma.db.orm.customers.Cliente; // depois de criar o model Cliente
   }
 }
 ```
@@ -225,7 +236,7 @@ Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedRespo
 
 ### Autenticação: Better Auth
 
-A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono do schema `auth` do Postgres, com as tabelas `users`, `sessions`, `accounts` e `verifications` (models em `prisma/schema/auth.prisma`, colunas em snake_case com `@map`). Nenhum outro módulo lê essas tabelas: o usuário logado chega pela sessão da requisição.
+A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono do schema `auth` do Postgres, com as tabelas `users`, `sessions`, `accounts` e `verifications` (models em `prisma/schema/auth.prisma`, colunas em snake_case com `@map`). Ele chega ao banco pelo [`@prisma/orm-better-auth`](https://www.npmjs.com/package/@prisma/orm-better-auth), o adapter da própria Prisma. Nenhum outro módulo lê essas tabelas: o usuário logado chega pela sessão da requisição.
 
 **Fluxo.** Todo usuário é cadastrado antes de entrar: o funcionário (atendente, mecânico ou gestor) por um gestor, o cliente pelo atendente (RF01). Qualquer um deles entra com um código enviado por e-mail e, se quiser, define uma senha (`POST /account/password`) e passa a poder entrar também com e-mail e senha.
 
@@ -276,14 +287,16 @@ As rotas `/api/auth/*` são do próprio Better Auth e aparecem no `/docs` com as
   - Foi escolhida a lista, e não o número de saltos (`trust proxy: 1`): com saltos, quem chegasse direto na aplicação, sem passar pelo proxy, escolheria o próprio IP. `true` nunca deve ser usado, porque faz o Express confiar no primeiro IP do header, que o cliente escreve.
 - **Body parser.** O `main.ts` cria a aplicação com `bodyParser: false`, porque o Better Auth lê o corpo bruto das rotas dele. A lib religa o parser de JSON e de formulário para as outras rotas. Os testes de integração também usam `createNestApplication({ bodyParser: false })` (no `startApp`).
 
-**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), veja os campos que ele pede com o CLI oficial, gerando num arquivo temporário, e leve só o que mudou para `prisma/schema/auth.prisma`, com `@map` em snake_case e `@@schema("auth")`. Depois crie a migration:
+**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), as chamadas dele falham até o schema ter os campos que ele pede. O CLI oficial lista o que falta. Leve para `prisma/schema/auth.prisma`, com `@map` em snake_case e `@@schema("auth")`, e crie a migration:
 
 ```bash
-pnpm dlx auth@<versão do better-auth> generate --config <arquivo que exporta a instância> --output /tmp/better-auth.prisma
+pnpm dlx auth@<versão do better-auth> check --config <arquivo que exporta a instância>
+pnpm prisma contract emit
+pnpm prisma migration plan --name <mudança>
 pnpm db:migrate
 ```
 
-**Prisma 8.** A linha 7 é a última aceita pelo adapter do Better Auth (`prisma` e `@prisma/client` `^5 || ^6 || ^7`, até a 1.7.32). Não suba para o 8 antes de o Better Auth declarar suporte.
+**Versões.** O `@prisma/orm-better-auth` aceita o Better Auth de 1.7.22 até antes da 1.8, por isso o `better-auth` está em `~1.7.31`. O `pnpm install` avisa que o `better-auth` pede o `prisma` 5, 6 ou 7. O aviso vem do adapter antigo dele, que o projeto não usa.
 
 ### Comunicação entre módulos: Mediator e Queue
 
@@ -347,7 +360,7 @@ Outros comandos:
 
 - **`global-setup.ts`**, antes de qualquer spec:
   - sobe um Postgres descartável com o [Testcontainers](https://testcontainers.com), na mesma imagem do `docker/compose.yml`;
-  - roda `prisma migrate deploy` nele;
+  - roda `prisma db migrate` nele;
   - entrega a URL aos specs (`inject('databaseUrl')`).
 
   O banco de desenvolvimento nunca é usado, e uma migration que não aplica derruba a execução inteira. No fim, o container é parado.
@@ -356,7 +369,8 @@ Outros comandos:
   - define todas as variáveis de ambiente com `vi.stubEnv`, então não depende do `.env`;
   - importa o `AppModule` só depois disso, porque o `ConfigModule` lê o ambiente na importação;
   - troca o `EMAIL_SENDER` pelo `FakeEmailSender`, para nenhum teste mandar e-mail de verdade;
-  - escuta na porta 0.
+  - escuta na porta 0;
+  - devolve o `orm` do Prisma, para o spec ler o banco com `testApp.orm.<schema>.<Model>`.
 
   `stopApp` fecha a aplicação e desfaz os stubs. Nunca importe o `main.ts`.
 
@@ -385,7 +399,7 @@ Outros comandos:
   - Um `describe` por classe ou função, sem aninhar.
   - Uma função pura é chamada pelo nome, sem `sut`.
   - Preparação, execução e verificação ficam separadas por **linha em branco, nunca por comentário**.
-  - Num spec de integração, as leituras que juntam o estado para a verificação (`response.json()`, consultas no `prismaService`) fazem parte do bloco de execução.
+  - Num spec de integração, as leituras que juntam o estado para a verificação (`response.json()`, consultas no `testApp.orm`) fazem parte do bloco de execução.
   - Funções auxiliares do spec não levam `_` no nome.
 - **Dublês.** Um dublê não pode substituir aquilo que a asserção quer provar.
   - **Estado** (o que foi enviado, gravado ou lido) usa um fake: uma classe que implementa a porta.
@@ -404,7 +418,7 @@ Outros comandos:
   - Nunca use `await` na promise antes do `.rejects`.
 - **Integração.**
   - Verifique o que só o banco ou o HTTP respondem: a linha gravada e lida de volta, a coluna `role`, o hash do código, os status 401, 403 e 429. As regras de negócio ficam nos unitários.
-  - Leia o estado pelo `prismaService` (`count`, `findUnique`), nunca pelo SQL enviado.
+  - Leia o estado pelo `testApp.orm` (`all`, `firstOrThrow`), nunca pelo SQL enviado.
   - Um spec HTTP é um smoke test: um caminho feliz e uma requisição por tipo de erro. A validação campo a campo fica fora dele.
 - Antes de aceitar um teste verde, pergunte qual implementação errada ele rejeitaria. Se a resposta for "nenhuma", o teste está vazio.
 - **Cobertura mínima de 90%** em linhas, funções, branches e statements, somando os dois projetos. Não contam:
@@ -461,10 +475,10 @@ pnpm test:mutation:report    # abre o relatório no navegador (ou: mise run test
 ```
 
 - **Só os testes unitários.** O runner do Vitest não escolhe projeto, então o Stryker usa o `vitest.mutation.config.ts`, que reaproveita o `vitest.config.ts` mantendo só o projeto `unit`. Sem Docker e em cerca de um minuto.
-- **O que é mutado** fica em `mutate`, no `stryker.config.mjs`. Ficam de fora os testes, o Prisma Client gerado, os `*.module.ts`, os `*.interface.ts`, o `main.ts` e o que só a integração exercita: `swagger.ts`, `config-module-options.ts` e os `controllers/docs/` (metadados do Swagger, verificados pelo `swagger.spec.ts`).
+- **O que é mutado** fica em `mutate`, no `stryker.config.mjs`. Ficam de fora os testes, o contrato gerado pelo Prisma, os `*.module.ts`, os `*.interface.ts`, o `main.ts` e o que só a integração exercita: `swagger.ts`, `config-module-options.ts` e os `controllers/docs/` (metadados do Swagger, verificados pelo `swagger.spec.ts`).
 - **Relatório** em `reports/mutation/index.html`, aberto pelo `pnpm test:mutation:report` (`scripts/reports/open-mutation-report.ts`, que usa o `open` no macOS, o `explorer.exe` no WSL, o `start` no Windows e o `xdg-open` no Linux). Ele mostra cada mutante na linha do código; os vermelhos sobreviveram, e clicar num deles mostra a alteração e os testes que rodaram.
 - **Incremental.** O resultado fica em `reports/mutation/stryker-incremental.json`, e a próxima execução só testa de novo o que mudou. Depois de criar um spec novo, mexer no `mutate` ou na configuração do Vitest, rode com `--force`: o incremental não sabe que um spec novo cobre mutantes que antes sobreviveram e mantém o resultado antigo.
-- **Nota mínima** (`thresholds`): o comando falha abaixo de 90% (`break`). De 95% para cima a nota aparece em verde, entre 90% e 95% em amarelo. Hoje está em 98%: os mutantes que sobram são equivalentes ou de código que só a integração exercita (a URL de conexão do Prisma). A mutação não roda no `validate` nem no pre-commit.
+- **Nota mínima** (`thresholds`): o comando falha abaixo de 90% (`break`). De 95% para cima a nota aparece em verde, entre 90% e 95% em amarelo. Hoje está em 98%: os mutantes que sobram são equivalentes ou de código que só a integração confere (a lista de rotas desligadas do Better Auth). A mutação não roda no `validate` nem no pre-commit.
 - **Mutante sobrevivente nem sempre é teste faltando.** Alguns são equivalentes: a alteração não muda o comportamento (por exemplo, `Buffer.from(pepper, 'utf8')` virar `Buffer.from(pepper, '')`, porque o Node já usa UTF-8 quando a codificação vem vazia). Esses ficam como estão.
 - **Código que só a integração testa** (um repositório Prisma, por exemplo) fica sem cobertura no Stryker e puxa a nota para baixo. Quando um arquivo assim entrar, tire-o do `mutate` em vez de baixar a nota mínima.
 
@@ -568,7 +582,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │       │                        # e os DTOs dos corpos de erro para o Swagger (dtos/)
 │       └── frameworks-drivers/  # implementações das portas
 │           ├── database/        # PrismaService
-│           │   └── generated/   # Prisma Client gerado (fora do git)
+│           │   └── generated/   # contract.json e contract.d.ts, gerados pelo Prisma
 │           ├── mediator/        # InProcessMediatorAdapter
 │           ├── queue/           # InMemoryQueueAdapter
 │           │   └── errors/      # QueueDeliveryFailedError
@@ -577,10 +591,10 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 ├── docs/
 │   └── comunicacao-entre-modulos.md  # guia: eventos, outbox e consumidor idempotente
 ├── prisma/
-│   ├── schema/                  # schema do banco, um arquivo por módulo
-│   │   ├── main.prisma          # generator, datasource e a lista de schemas do Postgres
-│   │   └── auth.prisma          # schema auth: users, sessions, accounts, verifications
-│   └── migrations/              # migrations do Prisma Migrate
+│   └── schema/                  # schema do banco, um arquivo por módulo
+│       ├── main.prisma          # generator, datasource e a lista de schemas do Postgres
+│       └── auth.prisma          # schema auth: users, sessions, accounts, verifications
+├── migrations/                  # migrations geradas pelo Prisma
 ├── docker/
 │   └── compose.yml              # Postgres para desenvolvimento
 ├── scripts/

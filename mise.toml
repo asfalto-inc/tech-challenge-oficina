@@ -121,12 +121,8 @@ run = "pnpm docker:reset"
 
 # Prisma
 
-[tasks."prisma:generate"]
-description = "Gera o Prisma Client em src/shared/frameworks-drivers/database/generated (roda sozinho no pnpm install)"
-run = "pnpm prisma:generate"
-
 [tasks."db:migrate"]
-description = "Cria e aplica migrations a partir de prisma/schema/ (precisa do Postgres no ar)"
+description = "Aplica as migrations de migrations/ no banco do .env (precisa do Postgres no ar)"
 run = "pnpm db:migrate"
 
 [tasks."db:studio"]

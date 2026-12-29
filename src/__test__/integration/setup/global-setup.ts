@@ -18,10 +18,11 @@ export default async function setup(
   ).start();
   const databaseUrl = databaseContainer.getConnectionUri();
 
-  execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-    env: { ...process.env, DATABASE_URL: databaseUrl },
-    stdio: 'pipe',
-  });
+  execFileSync(
+    'pnpm',
+    ['exec', 'prisma', 'db', 'migrate', '--db', databaseUrl],
+    { stdio: 'pipe' },
+  );
 
   project.provide('databaseUrl', databaseUrl);
 

@@ -30,10 +30,12 @@ afterAll(async () => {
   await stopApp(testApp);
 });
 
-function countPasswordAccounts(): Promise<number> {
-  return testApp.prismaService.account.count({
-    where: { providerId: 'credential' },
-  });
+async function countPasswordAccounts(): Promise<number> {
+  const accounts = await testApp.orm.auth.Account.where({
+    providerId: 'credential',
+  }).all();
+
+  return accounts.length;
 }
 
 function signInWithPassword(password: string): Promise<Response> {
@@ -184,7 +186,7 @@ describe('AccountController', () => {
     const newSession = cookieOf(response);
 
     expect(response.status).toBe(204);
-    expect(await testApp.prismaService.session.count()).toBe(1);
+    expect(await testApp.orm.auth.Session.all()).toHaveLength(1);
     expect(await sessionUserOf(firstSession)).toBeNull();
     expect(await sessionUserOf(otherSession)).toBeNull();
     expect(await sessionUserOf(newSession)).toMatchObject({

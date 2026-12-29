@@ -16,6 +16,7 @@ export default defineConfig(
       'reports',
       '.stryker-tmp',
       'src/shared/frameworks-drivers/database/generated',
+      'migrations',
     ],
   },
   eslint.configs.recommended,
@@ -27,7 +28,7 @@ export default defineConfig(
       },
       sourceType: 'module',
       parserOptions: {
-        projectService: true,
+        projectService: { allowDefaultProject: ['prisma.config.ts'] },
         tsconfigRootDir: import.meta.dirname,
       },
     },

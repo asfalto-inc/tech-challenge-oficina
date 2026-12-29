@@ -17,6 +17,7 @@ export type TestApp = {
   backgroundTasks: MockInstance<(task: Promise<unknown>) => void>;
   baseUrl: string;
   emailSender: FakeEmailSender;
+  orm: PrismaService['db']['orm'];
   prismaService: PrismaService;
 };
 
@@ -43,13 +44,15 @@ export async function startApp(
   await app.listen(0);
 
   const { options } = app.get<AuthService<BetterAuth>>(AuthService).instance;
+  const prismaService = app.get(PrismaService);
 
   return {
     app,
     backgroundTasks: vi.spyOn(options.advanced.backgroundTasks, 'handler'),
     baseUrl: await app.getUrl(),
     emailSender,
-    prismaService: app.get(PrismaService),
+    orm: prismaService.db.orm,
+    prismaService,
   };
 }
 

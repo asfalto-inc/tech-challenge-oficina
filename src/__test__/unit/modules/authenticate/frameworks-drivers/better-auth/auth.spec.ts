@@ -71,15 +71,12 @@ describe('BetterAuthOptionsFactory', () => {
     expect(handled).toBeUndefined();
   });
 
-  it('should store the data in Postgres through the Prisma adapter', async () => {
+  it('should store the data through the Prisma 8 adapter', async () => {
     const { auth } = sut.create();
 
     const { adapter } = await auth.$context;
 
-    expect({ id: adapter.id, provider: adapter.options?.provider }).toEqual({
-      id: 'prisma',
-      provider: 'postgresql',
-    });
+    expect(adapter.id).toBe('prisma-8');
   });
 
   it('should turn off the routes that would let users change their own password, e-mail or account', () => {

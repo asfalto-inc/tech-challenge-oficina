@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
-import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { admin as adminPlugin, emailOTP, openAPI } from 'better-auth/plugins';
+import { prismaAdapter } from '@prisma/orm-better-auth';
 import {
   PASSWORD_HASHER,
   type PasswordHasher,
@@ -68,7 +68,7 @@ export class BetterAuthOptionsFactory {
   }
 
   private database() {
-    return prismaAdapter(this.prisma, { provider: 'postgresql' });
+    return prismaAdapter(this.prisma.db);
   }
 
   private rateLimit() {

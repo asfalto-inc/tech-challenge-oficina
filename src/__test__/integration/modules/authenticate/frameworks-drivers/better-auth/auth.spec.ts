@@ -58,9 +58,8 @@ describe('BetterAuthOptionsFactory', () => {
 
     const response = await requestSignInCode(CUSTOMER_EMAIL);
     const otp = await lastOtpSentTo(testApp, CUSTOMER_EMAIL);
-    const verifications = await testApp.prismaService.verification.findMany({
-      select: { value: true },
-    });
+    const verifications =
+      await testApp.orm.auth.Verification.select('value').all();
 
     expect(response.status).toBe(200);
     expect(testApp.emailSender.sent).toEqual([
@@ -80,8 +79,8 @@ describe('BetterAuthOptionsFactory', () => {
     expect(response.status).toBe(200);
     expect(testApp.backgroundTasks).not.toHaveBeenCalled();
     expect(testApp.emailSender.sent).toEqual([]);
-    expect(await testApp.prismaService.user.count()).toBe(0);
-    expect(await testApp.prismaService.verification.count()).toBe(0);
+    expect(await testApp.orm.auth.User.all()).toHaveLength(0);
+    expect(await testApp.orm.auth.Verification.all()).toHaveLength(0);
   });
 
   it.each([
@@ -95,15 +94,15 @@ describe('BetterAuthOptionsFactory', () => {
       await seedUser(testApp, { email: USER_EMAIL, role });
 
       const response = await signInWithCode(USER_EMAIL);
-      const storedUser = await testApp.prismaService.user.findUniqueOrThrow({
-        where: { email: USER_EMAIL },
-        select: { role: true, emailVerified: true },
-      });
+      const storedUser = await testApp.orm.auth.User.select(
+        'role',
+        'emailVerified',
+      ).firstOrThrow({ email: USER_EMAIL });
 
       expect(response.status).toBe(200);
       expect(cookieOf(response)).toMatch(/better-auth\.session_token=/);
       expect(storedUser).toEqual({ role, emailVerified: true });
-      expect(await testApp.prismaService.session.count()).toBe(1);
+      expect(await testApp.orm.auth.Session.all()).toHaveLength(1);
     },
   );
 
@@ -200,9 +199,8 @@ describe('BetterAuthOptionsFactory', () => {
 
       expect(response.status).toBe(404);
       expect(
-        await testApp.prismaService.user.findUniqueOrThrow({
-          where: { email: STAFF_EMAIL },
-          select: { name: true, email: true },
+        await testApp.orm.auth.User.select('name', 'email').firstOrThrow({
+          email: STAFF_EMAIL,
         }),
       ).toEqual({ name: 'Usuário', email: STAFF_EMAIL });
     },

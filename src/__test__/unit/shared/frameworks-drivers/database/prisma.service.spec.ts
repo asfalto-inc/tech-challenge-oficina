@@ -14,12 +14,10 @@ beforeEach(() => {
 
 describe('PrismaService', () => {
   it('should disconnect from the database when the module is destroyed', async () => {
-    const disconnectSpy = vi
-      .spyOn(sut, '$disconnect')
-      .mockResolvedValue(undefined);
+    const closeSpy = vi.spyOn(sut.db, 'close').mockResolvedValue(undefined);
 
     await sut.onModuleDestroy();
 
-    expect(disconnectSpy).toHaveBeenCalledExactlyOnceWith();
+    expect(closeSpy).toHaveBeenCalledExactlyOnceWith();
   });
 });

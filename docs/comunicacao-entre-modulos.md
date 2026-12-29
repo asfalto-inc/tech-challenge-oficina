@@ -186,25 +186,28 @@ export class WorkOrder {
 async save(workOrder: WorkOrder): Promise<void> {
   const events = workOrder.pullPendingEvents();
 
-  await this.prisma.$transaction(async (tx) => {
+  await this.prisma.db.transaction(async (tx) => {
     // Trava otimista: só grava se ninguém mudou a OS desde a leitura
-    const { count } = await tx.workOrder.updateMany({
-      where: { id: workOrder.id, version: workOrder.version - 1 },
-      data: { status: workOrder.status, version: workOrder.version },
+    const updated = await tx.orm.work_orders.WorkOrder.where({
+      id: workOrder.id,
+      version: workOrder.version - 1,
+    }).updateAndCount({
+      status: workOrder.status,
+      version: workOrder.version,
     });
 
-    if (count === 0) {
+    if (updated === 0) {
       throw new WorkOrderConcurrencyError(workOrder.id);
     }
 
-    await tx.outboxMessage.createMany({
-      data: events.map((event) => ({
+    await tx.orm.work_orders.OutboxMessage.createAll(
+      events.map((event) => ({
         id: randomUUID(),
         type: event.type,
         payload: event.payload,
         occurredOn: new Date(),
       })),
-    });
+    );
   });
 }
 ```
@@ -236,6 +239,8 @@ Faz o papel do `SearchIndexOutboxScheduler` + `SearchIndexOutboxProcessor` do lu
 
 ```ts
 // src/modules/work-orders/frameworks-drivers/outbox/outbox-relay.ts
+type OutboxMessage = Scalars<Models.work_orders_OutboxMessage>;
+
 @Injectable()
 export class OutboxRelay implements OnApplicationBootstrap {
   private isProcessing = false;
@@ -269,11 +274,12 @@ export class OutboxRelay implements OnApplicationBootstrap {
     this.isProcessing = true;
 
     try {
-      const messages = await this.prisma.outboxMessage.findMany({
-        where: { processedAt: null, attempts: { lt: MAX_ATTEMPTS } },
-        orderBy: { occurredOn: 'asc' },
-        take: BATCH_SIZE,
-      });
+      const messages = await this.outbox
+        .where({ processedAt: null })
+        .where((message) => message.attempts.lt(MAX_ATTEMPTS))
+        .orderBy((message) => message.occurredOn.asc())
+        .limit(BATCH_SIZE)
+        .all();
 
       for (const message of messages) {
         await this.deliver(message);
@@ -290,6 +296,10 @@ export class OutboxRelay implements OnApplicationBootstrap {
     }
   }
 
+  private get outbox() {
+    return this.prisma.db.orm.work_orders.OutboxMessage;
+  }
+
   private async deliver(message: OutboxMessage): Promise<void> {
     try {
       await this.queue.publish(message.type, {
@@ -298,20 +308,18 @@ export class OutboxRelay implements OnApplicationBootstrap {
         occurredOn: message.occurredOn.toISOString(),
       });
 
-      await this.prisma.outboxMessage.update({
-        where: { id: message.id },
-        data: { processedAt: new Date() },
-      });
+      await this.outbox
+        .where({ id: message.id })
+        .updateFirst({ processedAt: new Date() });
     } catch (error) {
       // Continua pendente e será entregue de novo. Depois de MAX_ATTEMPTS,
       // para de tentar e fica para análise (faz o papel de uma DLQ).
-      await this.prisma.outboxMessage.update({
-        where: { id: message.id },
-        data: {
-          attempts: { increment: 1 },
+      await this.outbox
+        .where({ id: message.id })
+        .updateFirst((row, { fns }) => ({
+          attempts: fns.add(row.attempts, 1),
           lastError: error instanceof Error ? error.message : String(error),
-        },
-      });
+        }));
     }
   }
 }
@@ -319,7 +327,8 @@ export class OutboxRelay implements OnApplicationBootstrap {
 
 - O `type` e o `payload` vêm do banco sem tipo. Antes de publicar, valide com o schema Zod da mensagem para chegar ao tipo de `QueueMessages`.
 - O `isProcessing` impede duas rodadas ao mesmo tempo na mesma instância; o `runAgain` garante que um aviso que chegou no meio de uma rodada não se perde.
-- Com mais de uma instância da API, troque o `findMany` por uma leitura com `FOR UPDATE SKIP LOCKED`, para duas instâncias não pegarem a mesma linha. A idempotência do consumidor continua protegendo, mas evita trabalho repetido.
+- O tipo `Models` vem do `contract.d.ts` gerado, e o `Scalars`, de `@prisma/orm-postgres/components/runtime`.
+- Com mais de uma instância da API, leia dentro de uma transação com `.forUpdate({ skipLocked: true })`, para duas instâncias não pegarem a mesma linha. A idempotência do consumidor continua protegendo, mas evita trabalho repetido.
 
 ## 6. Consumindo um evento
 
@@ -391,34 +400,35 @@ Evento duplicado ou atrasado **não** é erro. Se o consumidor lançasse, o rela
 
 ### 6.4 O repositório usa update condicional
 
-A checagem em memória não basta quando duas entregas chegam ao mesmo tempo: as duas passariam. O `updateMany` com condição garante que só uma dá baixa.
+A checagem em memória não basta quando duas entregas chegam ao mesmo tempo: as duas passariam. O update com condição garante que só uma dá baixa.
 
 ```ts
 // src/modules/stock/frameworks-drivers/database/prisma-stock-reservation.repository.ts
 async saveConsumed(reservation: StockReservation): Promise<void> {
-  await this.prisma.$transaction(async (tx) => {
-    const { count } = await tx.stockReservation.updateMany({
-      where: {
-        id: reservation.id,
-        status: 'RESERVED',
-        lastAppliedWorkOrderVersion: {
-          lt: reservation.lastAppliedWorkOrderVersion,
-        },
-      },
-      data: {
+  await this.prisma.db.transaction(async (tx) => {
+    const updated = await tx.orm.stock.StockReservation.where({
+      id: reservation.id,
+      status: 'RESERVED',
+    })
+      .where((row) =>
+        row.lastAppliedWorkOrderVersion.lt(
+          reservation.lastAppliedWorkOrderVersion,
+        ),
+      )
+      .updateAndCount({
         status: 'CONSUMED',
         lastAppliedWorkOrderVersion: reservation.lastAppliedWorkOrderVersion,
-      },
-    });
+      });
 
-    if (count === 0) {
+    if (updated === 0) {
       return; // outra entrega chegou antes: não dá baixa de novo
     }
 
-    await tx.supply.update({
-      where: { id: reservation.supplyId },
-      data: { quantity: { decrement: reservation.quantity } },
-    });
+    await tx.orm.stock.Supply.where({ id: reservation.supplyId }).updateFirst(
+      (supply, { fns }) => ({
+        quantity: fns.subtract(supply.quantity, reservation.quantity),
+      }),
+    );
   });
 }
 ```
@@ -427,16 +437,16 @@ O mesmo padrão vale para `work-orders.service-estimate-rejected`, que libera a 
 
 ## 7. Cenários de falha
 
-| Cenário                                                 | O que acontece                                                                             | Resultado                |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------ |
-| Caminho feliz                                           | Relay publica, Stock dá baixa e guarda a versão 4, relay marca a linha                     | Baixa uma vez            |
-| O aviso do Mediator se perde                            | Ninguém acorda o relay na hora; o `@Interval` pega a linha em até 5 s                      | Só atrasa                |
-| A API cai entre o `save` e o relay                      | A linha está no outbox. Na volta, o relay entrega                                          | Nada se perde            |
-| O Stock falha (banco fora, erro de código)              | O `queue.publish` rejeita; a linha continua pendente com `attempts + 1`                    | Reentregue depois        |
-| O Stock dá baixa, mas a API cai antes de marcar a linha | Na volta, o relay entrega de novo com versão 4. O Stock vê 4 ≤ 4 e ignora                  | Sem baixa dupla          |
-| Duas entregas do mesmo evento ao mesmo tempo            | As duas passam na checagem em memória, mas só um `updateMany` acha a reserva em `RESERVED` | Sem baixa dupla          |
-| Evento antigo chega depois de um mais novo              | Versão menor ou igual à aplicada: ignorado                                                 | A ordem não importa      |
-| O evento falha `MAX_ATTEMPTS` vezes                     | O relay para de tentar; a linha fica com `attempts` e `lastError` para análise             | Investigar e reprocessar |
+| Cenário                                                 | O que acontece                                                                       | Resultado                |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------ |
+| Caminho feliz                                           | Relay publica, Stock dá baixa e guarda a versão 4, relay marca a linha               | Baixa uma vez            |
+| O aviso do Mediator se perde                            | Ninguém acorda o relay na hora; o `@Interval` pega a linha em até 5 s                | Só atrasa                |
+| A API cai entre o `save` e o relay                      | A linha está no outbox. Na volta, o relay entrega                                    | Nada se perde            |
+| O Stock falha (banco fora, erro de código)              | O `queue.publish` rejeita; a linha continua pendente com `attempts + 1`              | Reentregue depois        |
+| O Stock dá baixa, mas a API cai antes de marcar a linha | Na volta, o relay entrega de novo com versão 4. O Stock vê 4 ≤ 4 e ignora            | Sem baixa dupla          |
+| Duas entregas do mesmo evento ao mesmo tempo            | As duas passam na checagem em memória, mas só um update acha a reserva em `RESERVED` | Sem baixa dupla          |
+| Evento antigo chega depois de um mais novo              | Versão menor ou igual à aplicada: ignorado                                           | A ordem não importa      |
+| O evento falha `MAX_ATTEMPTS` vezes                     | O relay para de tentar; a linha fica com `attempts` e `lastError` para análise       | Investigar e reprocessar |
 
 ## 8. Regras
 
