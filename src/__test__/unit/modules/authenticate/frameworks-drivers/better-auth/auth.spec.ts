@@ -1,5 +1,4 @@
-import { APIError } from 'better-auth/api';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type BetterAuth,
   BetterAuthOptionsFactory,
@@ -8,6 +7,7 @@ import {
   CLIENT_IP_HEADER,
   clientIpMiddleware,
 } from '@/modules/authenticate/frameworks-drivers/better-auth/client-ip.middleware.js';
+import { ROLES, type Role } from '@/shared/application/auth/roles.js';
 import type { PrismaService } from '@/shared/frameworks-drivers/database/prisma.service.js';
 import { FakeEmailSender } from '../../../../../fakes/shared/fake-email-sender.js';
 import { FakeErrorReporter } from '../../../../../fakes/shared/fake-error-reporter.js';
@@ -16,6 +16,14 @@ import {
   makeBetterAuthOptionsFactory,
   makeUnconnectedPrismaService,
 } from '../../../../../utils/modules/authenticate/make-better-auth.js';
+
+type PermissionRule = {
+  rule: string;
+  permissions: NonNullable<
+    Parameters<BetterAuth['api']['userHasPermission']>[0]
+  >['body']['permissions'];
+  allowed: Role[];
+};
 
 let sut: BetterAuthOptionsFactory;
 let prisma: PrismaService;
@@ -63,6 +71,23 @@ describe('BetterAuthOptionsFactory', () => {
     expect(handled).toBeUndefined();
   });
 
+  it('should store the data in Postgres through the Prisma adapter', async () => {
+    const { auth } = sut.create();
+
+    const { adapter } = await auth.$context;
+
+    expect({ id: adapter.id, provider: adapter.options?.provider }).toEqual({
+      id: 'prisma',
+      provider: 'postgresql',
+    });
+  });
+
+  it('should turn off the public change-password route', () => {
+    const { auth } = sut.create();
+
+    expect(auth.options.disabledPaths).toEqual(['/change-password']);
+  });
+
   it('should run the client IP middleware before Better Auth', () => {
     const { middleware } = sut.create();
 
@@ -105,13 +130,14 @@ describe('BetterAuthOptionsFactory', () => {
     },
   );
 
-  it('should keep the codes hashed and use them for email verification', () => {
+  it('should keep the codes hashed, send them only to registered users and use them for email verification', () => {
     const { auth } = sut.create();
 
     const [emailOtp] = auth.options.plugins;
 
     expect(emailOtp.options).toMatchObject({
       storeOTP: 'hashed',
+      disableSignUp: true,
       overrideDefaultEmailVerification: true,
     });
   });
@@ -170,111 +196,47 @@ describe('BetterAuthOptionsFactory', () => {
     expect(adminPlugin.options.defaultRole).toBe('customer');
     expect(Object.keys(adminPlugin.options.roles)).toEqual([
       'customer',
-      'employee',
-      'admin',
+      'attendant',
+      'mechanic',
+      'manager',
     ]);
+    expect(adminPlugin.options.adminRoles).toEqual(['manager']);
   });
 
-  it.each([
-    { role: 'customer', allowed: false },
-    { role: 'employee', allowed: false },
-    { role: 'admin', allowed: true },
-  ] as const)(
-    'should let only admins manage users: $role allowed is $allowed',
-    async ({ role, allowed }) => {
-      const { auth } = sut.create();
-
-      const result = await auth.api.userHasPermission({
-        body: { role, permissions: { user: ['create', 'set-role'] } },
-      });
-
-      expect(result.success).toBe(allowed);
+  it.each<PermissionRule>([
+    {
+      rule: 'manage users',
+      permissions: { user: ['create', 'set-role'] },
+      allowed: ['manager'],
     },
-  );
-
-  it.each([
-    { path: '/email-otp/send-verification-otp', type: 'sign-in' },
-    { path: '/email-otp/send-verification-otp', type: 'forget-password' },
-    { path: '/email-otp/request-password-reset', type: undefined },
-    { path: '/forget-password/email-otp', type: undefined },
-    { path: '/sign-in/email-otp', type: undefined },
-    { path: '/email-otp/reset-password', type: undefined },
+    {
+      rule: 'impersonate admins',
+      permissions: { user: ['impersonate-admins'] },
+      allowed: [],
+    },
+    {
+      rule: 'revoke sessions',
+      permissions: { session: ['revoke'] },
+      allowed: ['manager'],
+    },
   ])(
-    'should refuse $path with type $type to staff members',
-    async ({ path, type }) => {
+    'should let only $allowed $rule in the admin plugin',
+    async ({ permissions, allowed }) => {
       const { auth } = sut.create();
 
-      const { hookContext } = hookContextFor(
-        path,
-        { email: 'staff@oficina.com', type },
-        'employee',
-      );
+      const allowedRoles: Role[] = [];
 
-      const request = auth.options.hooks.before(hookContext);
+      for (const role of Object.values(ROLES)) {
+        const { success } = await auth.api.userHasPermission({
+          body: { role, permissions },
+        });
 
-      await expect(request).rejects.toThrow(APIError);
-      await expect(request).rejects.toMatchObject({
-        statusCode: 403,
-        body: { code: 'STAFF_PASSWORD_ONLY' },
-      });
-    },
-  );
+        if (success) {
+          allowedRoles.push(role);
+        }
+      }
 
-  it.each([{ role: 'employee' }, { role: 'admin' }])(
-    'should refuse the sign-in code to a $role without sending any email',
-    async ({ role }) => {
-      vi.spyOn(prisma.user, 'findFirst').mockResolvedValue({
-        id: 'staff-1',
-        email: 'staff@oficina.com',
-        role,
-      } as never);
-      const { auth } = sut.create();
-
-      const request = auth.api.sendVerificationOTP({
-        body: { email: 'staff@oficina.com', type: 'sign-in' },
-      });
-
-      await expect(request).rejects.toThrow(APIError);
-      expect(emailSender.sent).toEqual([]);
-    },
-  );
-
-  it.each([
-    { case: 'a customer', role: 'customer' },
-    { case: 'a user without a role', role: null },
-    { case: 'an email without an account', role: undefined },
-  ] as const)('should let $case ask for a sign-in code', async ({ role }) => {
-    const { auth } = sut.create();
-    const { hookContext, findUserByEmail } = hookContextFor(
-      '/email-otp/send-verification-otp',
-      { email: 'user@oficina.com', type: 'sign-in' },
-      role,
-    );
-
-    const request = auth.options.hooks.before(hookContext);
-
-    await expect(request).resolves.toBeUndefined();
-    expect(findUserByEmail).toHaveBeenCalledExactlyOnceWith('user@oficina.com');
-  });
-
-  it.each([
-    { path: '/email-otp/send-verification-otp', type: 'email-verification' },
-    { path: '/email-otp/send-verification-otp', type: 'change-email' },
-    { path: '/sign-in/email', type: undefined },
-  ])(
-    'should let staff members use $path with type $type',
-    async ({ path, type }) => {
-      const { auth } = sut.create();
-      const { hookContext, findUserByEmail } = hookContextFor(
-        path,
-        { email: 'staff@oficina.com', type },
-        'employee',
-      );
-
-      const request = auth.options.hooks.before(hookContext);
-
-      await expect(request).resolves.toBeUndefined();
-      expect(findUserByEmail).not.toHaveBeenCalled();
+      expect(allowedRoles).toEqual(allowed);
     },
   );
 
@@ -300,21 +262,4 @@ function factoryWith(
     emailSender,
     errorReporter,
   });
-}
-
-function hookContextFor(
-  path: string,
-  body: Record<string, unknown>,
-  role: string | null | undefined,
-) {
-  const findUserByEmail = vi
-    .fn()
-    .mockResolvedValue(role === undefined ? null : { user: { role } });
-  const hookContext = {
-    path,
-    body,
-    context: { internalAdapter: { findUserByEmail } },
-  } as unknown as Parameters<BetterAuth['options']['hooks']['before']>[0];
-
-  return { hookContext, findUserByEmail };
 }

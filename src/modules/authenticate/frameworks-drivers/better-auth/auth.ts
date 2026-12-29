@@ -2,11 +2,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { emailOTP } from 'better-auth/plugins';
+import { admin as adminPlugin, emailOTP } from 'better-auth/plugins';
 import {
   PASSWORD_HASHER,
   type PasswordHasher,
 } from '@/modules/authenticate/application/ports/password-hasher.interface.js';
+import { ROLES } from '@/shared/application/auth/roles.js';
 import {
   EMAIL_SENDER,
   type EmailSender,
@@ -16,6 +17,10 @@ import {
   type ErrorReporter,
 } from '@/shared/application/monitoring/error-reporter.interface.js';
 import { PrismaService } from '@/shared/frameworks-drivers/database/prisma.service.js';
+import {
+  ac,
+  roles,
+} from '@/modules/authenticate/frameworks-drivers/better-auth/permissions.js';
 import {
   CLIENT_IP_HEADER,
   clientIpMiddleware,
@@ -29,6 +34,8 @@ const OTP_SUBJECTS = {
 } as const;
 
 type OtpType = keyof typeof OTP_SUBJECTS;
+
+const PUBLIC_CHANGE_PASSWORD_PATH = '/change-password';
 
 @Injectable()
 export class BetterAuthOptionsFactory {
@@ -49,7 +56,8 @@ export class BetterAuthOptionsFactory {
         rateLimit: this.rateLimit(),
         advanced: this.advanced(),
         emailAndPassword: this.emailAndPassword(),
-        plugins: [this.emailOtp()],
+        disabledPaths: [PUBLIC_CHANGE_PASSWORD_PATH],
+        plugins: [this.emailOtp(), this.accessControl()],
       }),
       middleware: clientIpMiddleware,
     };
@@ -93,8 +101,18 @@ export class BetterAuthOptionsFactory {
   private emailOtp() {
     return emailOTP({
       storeOTP: 'hashed',
+      disableSignUp: true,
       overrideDefaultEmailVerification: true,
       sendVerificationOTP: (data) => this.sendOtp(data),
+    });
+  }
+
+  private accessControl() {
+    return adminPlugin({
+      ac,
+      roles,
+      defaultRole: ROLES.customer,
+      adminRoles: [ROLES.manager],
     });
   }
 

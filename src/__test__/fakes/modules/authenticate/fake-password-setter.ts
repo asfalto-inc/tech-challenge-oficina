@@ -1,7 +1,5 @@
-import type {
-  PasswordSetter,
-  SetPasswordInput,
-} from '@/modules/authenticate/application/ports/password-setter.interface.js';
+import type { SetPasswordInput } from '@/modules/authenticate/application/dtos/set-password-input.js';
+import type { PasswordSetter } from '@/modules/authenticate/application/ports/password-setter.interface.js';
 
 export class FakePasswordSetter implements PasswordSetter {
   calls: SetPasswordInput[] = [];
