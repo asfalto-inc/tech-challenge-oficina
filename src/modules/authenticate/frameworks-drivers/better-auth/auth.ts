@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { admin as adminPlugin, emailOTP } from 'better-auth/plugins';
+import { admin as adminPlugin, emailOTP, openAPI } from 'better-auth/plugins';
 import {
   PASSWORD_HASHER,
   type PasswordHasher,
@@ -25,6 +25,7 @@ import {
   CLIENT_IP_HEADER,
   clientIpMiddleware,
 } from '@/modules/authenticate/frameworks-drivers/better-auth/client-ip.middleware.js';
+import { DISABLED_PATHS } from '@/modules/authenticate/frameworks-drivers/better-auth/disabled-paths.js';
 
 const OTP_SUBJECTS = {
   'sign-in': 'Seu código de acesso',
@@ -34,8 +35,6 @@ const OTP_SUBJECTS = {
 } as const;
 
 type OtpType = keyof typeof OTP_SUBJECTS;
-
-const PUBLIC_CHANGE_PASSWORD_PATH = '/change-password';
 
 @Injectable()
 export class BetterAuthOptionsFactory {
@@ -52,12 +51,17 @@ export class BetterAuthOptionsFactory {
       auth: betterAuth({
         secret: this.config.getOrThrow<string>('auth.secret'),
         baseURL: this.config.getOrThrow<string>('auth.url'),
+        basePath: '/api/auth',
         database: this.database(),
         rateLimit: this.rateLimit(),
         advanced: this.advanced(),
         emailAndPassword: this.emailAndPassword(),
-        disabledPaths: [PUBLIC_CHANGE_PASSWORD_PATH],
-        plugins: [this.emailOtp(), this.accessControl()],
+        disabledPaths: DISABLED_PATHS,
+        plugins: [
+          this.emailOtp(),
+          this.accessControl(),
+          openAPI({ disableDefaultReference: true }),
+        ],
       }),
       middleware: clientIpMiddleware,
     };

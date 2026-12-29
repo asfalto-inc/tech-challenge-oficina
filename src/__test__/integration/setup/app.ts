@@ -39,7 +39,7 @@ export async function startApp(
     logger: false,
   });
   setupTrustProxy(app);
-  setupSwagger(app);
+  await setupSwagger(app);
   await app.listen(0);
 
   const { options } = app.get<AuthService<BetterAuth>>(AuthService).instance;

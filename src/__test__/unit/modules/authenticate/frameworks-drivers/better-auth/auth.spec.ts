@@ -82,10 +82,40 @@ describe('BetterAuthOptionsFactory', () => {
     });
   });
 
-  it('should turn off the public change-password route', () => {
+  it('should turn off the routes that would let users change their own password, e-mail or account', () => {
     const { auth } = sut.create();
 
-    expect(auth.options.disabledPaths).toEqual(['/change-password']);
+    expect(auth.options.disabledPaths).toEqual(
+      expect.arrayContaining([
+        '/change-password',
+        '/change-email',
+        '/email-otp/change-email',
+        '/email-otp/request-email-change',
+        '/update-user',
+        '/delete-user',
+        '/sign-up/email',
+      ]),
+    );
+  });
+
+  it('should serve the routes under /api/auth', () => {
+    const { auth } = sut.create();
+
+    expect(auth.options.basePath).toBe('/api/auth');
+  });
+
+  it('should generate the OpenAPI schema without its own reference page', () => {
+    const { auth } = sut.create();
+
+    const [, , openApiPlugin] = auth.options.plugins;
+
+    expect({
+      id: openApiPlugin.id,
+      options: openApiPlugin.options,
+    }).toStrictEqual({
+      id: 'open-api',
+      options: { disableDefaultReference: true },
+    });
   });
 
   it('should run the client IP middleware before Better Auth', () => {

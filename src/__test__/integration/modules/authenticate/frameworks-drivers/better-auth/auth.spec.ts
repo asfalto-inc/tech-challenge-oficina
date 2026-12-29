@@ -166,24 +166,45 @@ describe('BetterAuthOptionsFactory', () => {
     },
   );
 
-  it('should not expose the public change-password route', async () => {
-    await seedUser(testApp, {
-      email: STAFF_EMAIL,
-      password: STAFF_PASSWORD,
-      role: 'attendant',
-    });
-    const signIn = await postJson(testApp, '/api/auth/sign-in/email', {
-      email: STAFF_EMAIL,
-      password: STAFF_PASSWORD,
-    });
+  it.each([
+    {
+      path: '/api/auth/change-password',
+      body: {
+        currentPassword: STAFF_PASSWORD,
+        newPassword: 'new-password-12345',
+      },
+    },
+    {
+      path: '/api/auth/change-email',
+      body: { newEmail: 'outro@oficina.com' },
+    },
+    {
+      path: '/api/auth/email-otp/change-email',
+      body: { email: 'outro@oficina.com', otp: '123456' },
+    },
+    { path: '/api/auth/update-user', body: { name: 'Outro nome' } },
+  ])(
+    'should answer 404 on $path, turned off in disabledPaths, and leave the user untouched',
+    async ({ path, body }) => {
+      await seedUser(testApp, {
+        email: STAFF_EMAIL,
+        password: STAFF_PASSWORD,
+        role: 'attendant',
+      });
+      const signIn = await postJson(testApp, '/api/auth/sign-in/email', {
+        email: STAFF_EMAIL,
+        password: STAFF_PASSWORD,
+      });
 
-    const response = await postJson(
-      testApp,
-      '/api/auth/change-password',
-      { currentPassword: STAFF_PASSWORD, newPassword: 'new-password-12345' },
-      cookieOf(signIn),
-    );
+      const response = await postJson(testApp, path, body, cookieOf(signIn));
 
-    expect(response.status).toBe(404);
-  });
+      expect(response.status).toBe(404);
+      expect(
+        await testApp.prismaService.user.findUniqueOrThrow({
+          where: { email: STAFF_EMAIL },
+          select: { name: true, email: true },
+        }),
+      ).toEqual({ name: 'Usuário', email: STAFF_EMAIL });
+    },
+  );
 });

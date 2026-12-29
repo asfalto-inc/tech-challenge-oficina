@@ -10,7 +10,7 @@ async function bootstrap() {
     bodyParser: false,
   });
   setupTrustProxy(app);
-  setupSwagger(app);
+  await setupSwagger(app);
   await app.listen(process.env.PORT ?? 3000);
 }
 
