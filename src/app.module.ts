@@ -1,9 +1,10 @@
 import { Module, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
 import { CONFIG_MODULE_OPTIONS } from './configuration/config-module-options.js';
 import { AuthenticateModule } from './modules/authenticate/authenticate.module.js';
+import { DomainErrorFilter } from './shared/interface-adapters/http/domain-error.filter.js';
 import { SharedModule } from './shared/shared.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -20,6 +21,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
   ],
   providers: [
+    { provide: APP_FILTER, useClass: DomainErrorFilter },
     {
       provide: APP_PIPE,
       useValue: new ValidationPipe({
