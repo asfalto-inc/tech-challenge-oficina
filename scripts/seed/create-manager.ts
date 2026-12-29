@@ -28,6 +28,7 @@ async function createManager(): Promise<void> {
     bodyParser: false,
     logger: ['error', 'warn'],
   });
+  app.useLogger(['error', 'warn', 'log']);
 
   try {
     const authService = app.get<AuthService<BetterAuth>>(AuthService);

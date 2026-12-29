@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Inject,
   Patch,
   Post,
   Res,
@@ -28,7 +29,9 @@ type SessionCookieWriter = {
 @UseGuards(ThrottlerGuard)
 export class AccountController {
   constructor(
+    @Inject(SetPasswordUseCase)
     private readonly setPasswordUseCase: SetPasswordUseCase,
+    @Inject(ChangePasswordUseCase)
     private readonly changePasswordUseCase: ChangePasswordUseCase,
   ) {}
 

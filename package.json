@@ -39,7 +39,7 @@
     "docker:reset": "docker compose -f docker/compose.yml --env-file .env down -v && docker compose -f docker/compose.yml --env-file .env up -d",
     "db:migrate": "prisma db migrate",
     "db:studio": "prisma studio",
-    "auth:create-manager": "tsx scripts/seed/create-manager.ts"
+    "auth:create-manager": "node --import tsx/esm scripts/seed/create-manager.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
