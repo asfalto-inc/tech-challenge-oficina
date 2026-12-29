@@ -27,6 +27,7 @@ const VALID_CONFIG = {
 
 const VALIDATED_CONFIG = {
   ...VALID_CONFIG,
+  TRUSTED_PROXIES: [],
   PORT: 4001,
   POSTGRES_PORT: 5499,
   SMTP_PORT: 465,
@@ -39,6 +40,7 @@ describe('validate', () => {
     expect(validatedConfig).toStrictEqual({
       NODE_ENV: 'development',
       PORT: 4001,
+      TRUSTED_PROXIES: [],
       POSTGRES_PORT: 5499,
       DATABASE_URL: 'postgresql://oficina:secret@localhost:5499/oficina',
       POSTGRES_USER: 'oficina',
@@ -105,6 +107,48 @@ describe('validate', () => {
     },
   );
 
+  it('should turn TRUSTED_PROXIES into a list of IP addresses and CIDR ranges', () => {
+    const config = {
+      ...VALID_CONFIG,
+      TRUSTED_PROXIES: '10.0.1.0/24, 10.0.2.15,,2001:db8::/32 , ::1',
+    };
+
+    const validatedConfig = validate(config);
+
+    expect(validatedConfig.TRUSTED_PROXIES).toStrictEqual([
+      '10.0.1.0/24',
+      '10.0.2.15',
+      '2001:db8::/32',
+      '::1',
+    ]);
+  });
+
+  it.each([
+    { case: 'absent', value: undefined },
+    { case: 'empty', value: '' },
+  ])('should trust no proxy when TRUSTED_PROXIES is $case', ({ value }) => {
+    const config = { ...VALID_CONFIG, TRUSTED_PROXIES: value };
+
+    const validatedConfig = validate(config);
+
+    expect(validatedConfig.TRUSTED_PROXIES).toStrictEqual([]);
+  });
+
+  it.each([
+    { value: 'loopback' },
+    { value: 'true' },
+    { value: '10.0.0.0/33' },
+    { value: '10.0.0.256' },
+  ])(
+    'should reject a TRUSTED_PROXIES entry that is not an IP or CIDR ($value) and name its position',
+    ({ value }) => {
+      const config = { ...VALID_CONFIG, TRUSTED_PROXIES: `10.0.0.1,${value}` };
+
+      expect(() => validate(config)).toThrow(InvalidEnvironmentError);
+      expect(failedVariablesOf(config)).toEqual(['TRUSTED_PROXIES.1']);
+    },
+  );
+
   it.each([
     { variable: 'NODE_ENV' },
     { variable: 'DATABASE_URL' },
@@ -136,11 +180,21 @@ describe('validate', () => {
     { variable: 'POSTGRES_PORT', value: '65536' },
     { variable: 'DATABASE_URL', value: 'not-a-url' },
     { variable: 'DATABASE_URL', value: 'mysql://oficina:secret@localhost/x' },
+    {
+      variable: 'DATABASE_URL',
+      value: 'xpostgres://oficina:secret@localhost/x',
+    },
+    {
+      variable: 'DATABASE_URL',
+      value: 'postgresqlx://oficina:secret@localhost/x',
+    },
     { variable: 'POSTGRES_USER', value: '' },
     { variable: 'BETTER_AUTH_SECRET', value: 's'.repeat(31) },
     { variable: 'BETTER_AUTH_URL', value: 'not-a-url' },
     { variable: 'BETTER_AUTH_URL', value: 'localhost:3000' },
     { variable: 'BETTER_AUTH_URL', value: 'ftp://localhost:3000' },
+    { variable: 'BETTER_AUTH_URL', value: 'xhttp://localhost:3000' },
+    { variable: 'BETTER_AUTH_URL', value: 'httpsx://localhost:3000' },
     { variable: 'PASSWORD_PEPPER', value: 'p'.repeat(31) },
     { variable: 'EMAIL_FROM', value: '' },
     { variable: 'SMTP_HOST', value: '' },
@@ -164,6 +218,14 @@ describe('validate', () => {
     const failedVariables = failedVariablesOf(config);
 
     expect(failedVariables).toEqual(['NODE_ENV', 'PORT']);
+  });
+
+  it('should explain what a TRUSTED_PROXIES entry must be', () => {
+    const config = { ...VALID_CONFIG, TRUSTED_PROXIES: 'loopback' };
+
+    expect(() => validate(config)).toThrow(
+      '- TRUSTED_PROXIES.0: Expected an IP address or CIDR range',
+    );
   });
 
   it('should name each invalid variable in the error message', () => {

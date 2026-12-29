@@ -9,6 +9,7 @@ describe('configurationEnv', () => {
   it('should group the environment variables by namespace with the ports as numbers', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('PORT', '4001');
+    vi.stubEnv('TRUSTED_PROXIES', '10.0.1.0/24, 10.0.2.15');
     vi.stubEnv(
       'DATABASE_URL',
       'postgresql://oficina:secret@localhost:5499/oficina',
@@ -32,6 +33,7 @@ describe('configurationEnv', () => {
       app: {
         port: 4001,
         env: 'production',
+        trustedProxies: ['10.0.1.0/24', '10.0.2.15'],
       },
       database: {
         url: 'postgresql://oficina:secret@localhost:5499/oficina',
@@ -88,4 +90,16 @@ describe('configurationEnv', () => {
       expect(configuration.email.smtp.port).toBe(587);
     },
   );
+
+  it.each([
+    { case: 'unset', value: undefined },
+    { case: 'empty', value: '' },
+    { case: 'only commas and spaces', value: ' , ,' },
+  ])('should trust no proxy when TRUSTED_PROXIES is $case', ({ value }) => {
+    vi.stubEnv('TRUSTED_PROXIES', value);
+
+    const configuration = configurationEnv();
+
+    expect(configuration.app.trustedProxies).toStrictEqual([]);
+  });
 });

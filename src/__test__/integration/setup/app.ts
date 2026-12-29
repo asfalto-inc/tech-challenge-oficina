@@ -1,7 +1,11 @@
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { inject, vi } from 'vitest';
+import { AuthService } from '@thallesp/nestjs-better-auth';
+import { inject, type MockInstance, vi } from 'vitest';
 import { setupSwagger } from '@/configuration/swagger.js';
+import { setupTrustProxy } from '@/configuration/trust-proxy.js';
+import type { BetterAuth } from '@/modules/authenticate/frameworks-drivers/better-auth/auth.js';
 import { EMAIL_SENDER } from '@/shared/application/email/email-sender.interface.js';
 import { PrismaService } from '@/shared/frameworks-drivers/database/prisma.service.js';
 import { FakeEmailSender } from '../../fakes/shared/fake-email-sender.js';
@@ -10,6 +14,7 @@ export const APP_ORIGIN = 'http://localhost:3000';
 
 export type TestApp = {
   app: INestApplication;
+  backgroundTasks: MockInstance<(task: Promise<unknown>) => void>;
   baseUrl: string;
   emailSender: FakeEmailSender;
   prismaService: PrismaService;
@@ -17,23 +22,31 @@ export type TestApp = {
 
 export async function startApp(
   env: Record<string, string> = {},
+  controllers: Type[] = [],
 ): Promise<TestApp> {
   stubAppEnv(env);
   const { AppModule } = await import('@/app.module.js');
   const emailSender = new FakeEmailSender();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule],
+    controllers,
+  })
     .overrideProvider(EMAIL_SENDER)
     .useValue(emailSender)
     .compile();
-  const app = moduleRef.createNestApplication({
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
     bodyParser: false,
     logger: false,
   });
+  setupTrustProxy(app);
   setupSwagger(app);
   await app.listen(0);
 
+  const { options } = app.get<AuthService<BetterAuth>>(AuthService).instance;
+
   return {
     app,
+    backgroundTasks: vi.spyOn(options.advanced.backgroundTasks, 'handler'),
     baseUrl: await app.getUrl(),
     emailSender,
     prismaService: app.get(PrismaService),

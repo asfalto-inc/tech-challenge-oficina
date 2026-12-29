@@ -5,10 +5,20 @@ export const ENVIRONMENTS = ['development', 'production', 'test'] as const;
 
 const port = z.coerce.number().int().min(0).max(65535);
 const requiredString = z.string().min(1);
+const ipOrCidr = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()], {
+  error: 'Expected an IP address or CIDR range',
+});
+const commaSeparatedList = z.string().transform((value) =>
+  value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== ''),
+);
 
 const envSchema = z.object({
   NODE_ENV: z.enum(ENVIRONMENTS),
   PORT: port.default(3000),
+  TRUSTED_PROXIES: commaSeparatedList.pipe(z.array(ipOrCidr)).default([]),
   POSTGRES_PORT: port.default(5436),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   POSTGRES_USER: requiredString,

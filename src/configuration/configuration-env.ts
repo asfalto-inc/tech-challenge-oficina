@@ -2,6 +2,7 @@ export default () => ({
   app: {
     port: _toNumber(process.env.PORT, 3000),
     env: process.env.NODE_ENV,
+    trustedProxies: _toList(process.env.TRUSTED_PROXIES),
   },
   database: {
     url: process.env.DATABASE_URL,
@@ -28,4 +29,11 @@ export default () => ({
 
 function _toNumber(value: string | undefined, fallback: number): number {
   return value === undefined || value === '' ? fallback : Number(value);
+}
+
+function _toList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
 }
