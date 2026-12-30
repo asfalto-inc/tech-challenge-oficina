@@ -143,8 +143,8 @@ model WorkOrdersOutboxMessage {
   id          String    @id @db.Uuid
   type        String
   payload     Json
-  occurredOn  DateTime  @map("occurred_on")
-  processedAt DateTime? @map("processed_at")
+  occurredOn  DateTime  @map("occurred_on") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
   attempts    Int       @default(0)
   lastError   String?   @map("last_error")
 
@@ -353,8 +353,8 @@ model StockInboxMessage {
   id          String    @id @db.Uuid // o eventId da mensagem
   type        String
   payload     Json
-  occurredOn  DateTime  @map("occurred_on")
-  processedAt DateTime? @map("processed_at")
+  occurredOn  DateTime  @map("occurred_on") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
   attempts    Int       @default(0)
   lastError   String?   @map("last_error")
 
