@@ -1,0 +1,51 @@
+[
+  {
+    "id": "table.jwks",
+    "label": "Create table \"jwks\"",
+    "summary": "Creates table \"jwks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "auth",
+        "objectType": "table",
+        "name": "jwks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"jwks\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"auth\".\"jwks\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"jwks\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"jwks\"",
+        "sql": "CREATE TABLE \"auth\".\"jwks\" (\n  \"alg\" text,\n  \"created_at\" timestamp(3) NOT NULL,\n  \"crv\" text,\n  \"expires_at\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"private_key\" text NOT NULL,\n  \"public_key\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"jwks\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"auth\".\"jwks\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"jwks\""
+        }
+      }
+    ]
+  }
+]

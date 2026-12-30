@@ -70,6 +70,9 @@ importers:
       class-validator:
         specifier: ^0.15.1
         version: 0.15.1
+      jose:
+        specifier: ^6.3.1
+        version: 6.3.1
       nodemailer:
         specifier: ^11.4.1
         version: 11.4.1
