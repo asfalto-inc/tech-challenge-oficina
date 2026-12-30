@@ -5,10 +5,20 @@ export const ENVIRONMENTS = ['development', 'production', 'test'] as const;
 
 const port = z.coerce.number().int().min(0).max(65535);
 const requiredString = z.string().min(1);
+const ipOrCidr = z.union([z.ipv4(), z.ipv6(), z.cidrv4(), z.cidrv6()], {
+  error: 'Expected an IP address or CIDR range',
+});
+const commaSeparatedList = z.string().transform((value) =>
+  value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== ''),
+);
 
 const envSchema = z.object({
   NODE_ENV: z.enum(ENVIRONMENTS),
   PORT: port.default(3000),
+  TRUSTED_PROXIES: commaSeparatedList.pipe(z.array(ipOrCidr)).default([]),
   POSTGRES_PORT: port.default(5436),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   POSTGRES_USER: requiredString,
@@ -16,6 +26,14 @@ const envSchema = z.object({
   POSTGRES_DB: requiredString,
   OBSERVE_APP_KEY: requiredString.optional(),
   OBSERVE_APP_SECRET: requiredString.optional(),
+  BETTER_AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_URL: z.url({ protocol: /^https?$/ }),
+  PASSWORD_PEPPER: z.string().min(32),
+  EMAIL_FROM: requiredString,
+  SMTP_HOST: requiredString,
+  SMTP_PORT: port.default(587),
+  SMTP_USER: requiredString,
+  SMTP_PASSWORD: requiredString,
 });
 
 export type Env = z.infer<typeof envSchema>;

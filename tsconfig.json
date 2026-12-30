@@ -6,6 +6,7 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "resolvePackageJsonExports": true,
+    "resolveJsonModule": true,
     "esModuleInterop": true,
     "isolatedModules": true,
     "declaration": true,
@@ -27,5 +28,6 @@
     "strictNullChecks": true,
     "noUncheckedIndexedAccess": true,
     "types": ["node"]
-  }
+  },
+  "exclude": ["node_modules", "build", "migrations", "prisma.config.ts"]
 }

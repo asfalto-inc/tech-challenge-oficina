@@ -1,13 +1,12 @@
 # dependências
 node_modules
 
-# código gerado (Prisma Client: pnpm prisma:generate)
-src/shared/frameworks-drivers/database/generated
-
-# build e cobertura
+# build, cobertura e relatório do Stryker
 dist
 build
 coverage
+/reports
+/.stryker-tmp
 *.tsbuildinfo
 
 # variáveis de ambiente
@@ -18,3 +17,10 @@ coverage
 # logs e sistema
 *.log
 .DS_Store
+
+# arquivos de IA (instruções e skills de agentes): ficam só na máquina de cada um
+CLAUDE.md
+AGENTS.md
+.claude/
+.agents/
+skills-lock.json

@@ -1,14 +1,18 @@
 import 'dotenv/config';
-import { defineConfig } from 'prisma/config';
+import {
+  defineConfig,
+  postgres18,
+  postgresDriver,
+  prisma7Schema,
+} from '@prisma/orm-postgres/config';
+import { definePrismaConfig } from 'prisma/config';
 
-export default defineConfig({
-  schema: 'prisma/schema.prisma',
-  migrations: {
-    path: 'prisma/migrations',
-  },
-  datasource: {
-    // Sem DATABASE_URL, só os comandos que acessam o banco (migrate, studio) falham;
-    // o `prisma generate` continua funcionando, inclusive no `pnpm install`.
-    url: process.env.DATABASE_URL,
-  },
+export default definePrismaConfig({
+  orm: defineConfig({
+    contract: prisma7Schema('prisma/schema', {
+      requiredCapabilities: [...postgres18, ...postgresDriver],
+    }),
+    output: 'src/shared/frameworks-drivers/database/generated',
+    db: { connection: process.env['DATABASE_URL'] },
+  }),
 });

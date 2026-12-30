@@ -11,32 +11,18 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: ['test/unit/**/*.spec.ts'],
+          include: ['src/__test__/unit/**/*.spec.ts'],
         },
       },
       {
         extends: true,
         test: {
           name: 'integration',
-          include: ['test/integration/**/*.spec.ts'],
+          include: ['src/__test__/integration/**/*.spec.ts'],
+          globalSetup: ['./src/__test__/integration/setup/global-setup.ts'],
           fileParallelism: false,
           testTimeout: 20_000,
           hookTimeout: 60_000,
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'e2e',
-          include: ['test/e2e/**/*.e2e-spec.ts'],
-          testTimeout: 20_000,
-          env: {
-            NODE_ENV: 'test',
-            DATABASE_URL: 'postgresql://oficina:oficina@localhost:5436/oficina',
-            POSTGRES_USER: 'oficina',
-            POSTGRES_PASSWORD: 'oficina',
-            POSTGRES_DB: 'oficina',
-          },
         },
       },
     ],
@@ -46,6 +32,7 @@ export default defineConfig({
       reportsDirectory: './coverage',
       include: ['src/**/*.ts'],
       exclude: [
+        'src/__test__/**',
         'src/shared/frameworks-drivers/database/generated/**',
         'src/**/*.module.ts',
         'src/**/*.interface.ts',
