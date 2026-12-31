@@ -20,7 +20,7 @@ async function createManager(): Promise<void> {
 
   if (!name || !email || !password) {
     throw new Error(
-      'Uso: pnpm auth:create-manager --name "Nome" --email gestor@oficina.com --password "senha-forte"',
+      'Uso: pnpm auth:create-manager --name "Nome" --email gestor@oficina.com --password "uma-senha-so-sua"',
     );
   }
 

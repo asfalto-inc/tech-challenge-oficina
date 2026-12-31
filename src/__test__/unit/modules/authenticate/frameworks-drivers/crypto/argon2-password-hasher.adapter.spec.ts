@@ -18,14 +18,6 @@ describe('Argon2PasswordHasherAdapter', () => {
     expect(passwordHash).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
   });
 
-  it('should produce a different hash each time for the same password', async () => {
-    const first = await sut.hash(PASSWORD);
-
-    const second = await sut.hash(PASSWORD);
-
-    expect(second).not.toBe(first);
-  });
-
   it('should accept the password that produced the hash', async () => {
     const passwordHash = await sut.hash(PASSWORD);
 

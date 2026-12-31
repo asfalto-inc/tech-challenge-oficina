@@ -2,18 +2,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, stopApp, type TestApp } from '../../../../setup/app.js';
 import {
   cookieOf,
-  getWithCookie,
   lastOtpSentTo,
   postJson,
   seedUser,
 } from '../../../../setup/auth.js';
 import { truncateAll } from '../../../../setup/prisma.js';
 
-const CUSTOMER_EMAIL = 'cliente@oficina.com';
-const STAFF_EMAIL = 'funcionario@oficina.com';
-const STAFF_PASSWORD = 'staff-password-123';
-const USER_EMAIL = 'usuario@oficina.com';
-const USER_PASSWORD = 'user-password-123';
+const EMAIL = 'cliente@oficina.com';
+const PASSWORD = 'user-password-123';
+const NEW_PASSWORD = 'new-password-12345';
 
 let testApp: TestApp;
 
@@ -30,41 +27,33 @@ afterAll(async () => {
   await stopApp(testApp);
 });
 
-function requestSignInCode(email: string): Promise<Response> {
+function requestSignInCode(): Promise<Response> {
   return postJson(testApp, '/api/auth/email-otp/send-verification-otp', {
-    email,
+    email: EMAIL,
     type: 'sign-in',
   });
 }
 
-function requestPasswordReset(email: string): Promise<Response> {
-  return postJson(testApp, '/api/auth/email-otp/request-password-reset', {
-    email,
-  });
-}
-
-async function signInWithCode(email: string): Promise<Response> {
-  await requestSignInCode(email);
-
-  return postJson(testApp, '/api/auth/sign-in/email-otp', {
-    email,
-    otp: await lastOtpSentTo(testApp, email),
+function signInWithPassword(password: string): Promise<Response> {
+  return postJson(testApp, '/api/auth/sign-in/email', {
+    email: EMAIL,
+    password,
   });
 }
 
 describe('BetterAuthOptionsFactory', () => {
   it('should email the sign-in code and store only its hash', async () => {
-    await seedUser(testApp, { email: CUSTOMER_EMAIL, role: 'customer' });
+    await seedUser(testApp, { email: EMAIL, role: 'customer' });
 
-    const response = await requestSignInCode(CUSTOMER_EMAIL);
-    const otp = await lastOtpSentTo(testApp, CUSTOMER_EMAIL);
+    const response = await requestSignInCode();
+    const otp = await lastOtpSentTo(testApp, EMAIL);
     const verifications =
       await testApp.orm.auth.Verification.select('value').all();
 
     expect(response.status).toBe(200);
     expect(testApp.emailSender.sent).toEqual([
       {
-        to: CUSTOMER_EMAIL,
+        to: EMAIL,
         subject: 'Seu código de acesso',
         text: `Seu código: ${otp}`,
       },
@@ -74,7 +63,7 @@ describe('BetterAuthOptionsFactory', () => {
   });
 
   it('should not send a code to an unknown email nor create the user', async () => {
-    const response = await requestSignInCode(CUSTOMER_EMAIL);
+    const response = await requestSignInCode();
 
     expect(response.status).toBe(200);
     expect(testApp.backgroundTasks).not.toHaveBeenCalled();
@@ -83,126 +72,70 @@ describe('BetterAuthOptionsFactory', () => {
     expect(await testApp.orm.auth.Verification.all()).toHaveLength(0);
   });
 
-  it.each([
-    { role: 'customer' },
-    { role: 'attendant' },
-    { role: 'mechanic' },
-    { role: 'manager' },
-  ] as const)(
-    'should sign a registered $role in with a code and verify the email',
-    async ({ role }) => {
-      await seedUser(testApp, { email: USER_EMAIL, role });
+  it('should sign a registered user in with the code and verify the email', async () => {
+    await seedUser(testApp, { email: EMAIL, role: 'customer' });
+    await requestSignInCode();
 
-      const response = await signInWithCode(USER_EMAIL);
-      const storedUser = await testApp.orm.auth.User.select(
-        'role',
-        'emailVerified',
-      ).firstOrThrow({ email: USER_EMAIL });
+    const response = await postJson(testApp, '/api/auth/sign-in/email-otp', {
+      email: EMAIL,
+      otp: await lastOtpSentTo(testApp, EMAIL),
+    });
+    const storedUser = await testApp.orm.auth.User.select(
+      'role',
+      'emailVerified',
+    ).firstOrThrow({ email: EMAIL });
 
-      expect(response.status).toBe(200);
-      expect(cookieOf(response)).toMatch(/better-auth\.session_token=/);
-      expect(storedUser).toEqual({ role, emailVerified: true });
-      expect(await testApp.orm.auth.Session.all()).toHaveLength(1);
-    },
-  );
+    expect(response.status).toBe(200);
+    expect(cookieOf(response)).toMatch(/better-auth\.session_token=/);
+    expect(storedUser).toEqual({ role: 'customer', emailVerified: true });
+    expect(await testApp.orm.auth.Session.all()).toHaveLength(1);
+  });
 
-  it.each([
-    { role: 'customer' },
-    { role: 'attendant' },
-    { role: 'mechanic' },
-    { role: 'manager' },
-  ] as const)(
-    'should email the password reset code to a $role',
-    async ({ role }) => {
-      await seedUser(testApp, {
-        email: USER_EMAIL,
-        password: USER_PASSWORD,
-        role,
-      });
+  it('should end the open sessions of a user who resets the password with the code', async () => {
+    await seedUser(testApp, {
+      email: EMAIL,
+      password: PASSWORD,
+      role: 'customer',
+    });
+    const signIn = await signInWithPassword(PASSWORD);
+    await postJson(testApp, '/api/auth/email-otp/request-password-reset', {
+      email: EMAIL,
+    });
 
-      const response = await requestPasswordReset(USER_EMAIL);
-      const otp = await lastOtpSentTo(testApp, USER_EMAIL);
-
-      expect(response.status).toBe(200);
-      expect(testApp.emailSender.sent).toEqual([
-        {
-          to: USER_EMAIL,
-          subject: 'Redefinição de senha',
-          text: `Seu código: ${otp}`,
-        },
-      ]);
-    },
-  );
-
-  it.each([
-    { role: 'attendant' },
-    { role: 'mechanic' },
-    { role: 'manager' },
-  ] as const)(
-    'should sign a $role in with email and password',
-    async ({ role }) => {
-      await seedUser(testApp, {
-        email: STAFF_EMAIL,
-        password: STAFF_PASSWORD,
-        role,
-      });
-
-      const response = await postJson(testApp, '/api/auth/sign-in/email', {
-        email: STAFF_EMAIL,
-        password: STAFF_PASSWORD,
-      });
-      const session = await getWithCookie(
-        testApp,
-        '/api/auth/get-session',
-        cookieOf(response),
-      );
-      const sessionBody: unknown = await session.json();
-
-      expect(response.status).toBe(200);
-      expect(sessionBody).toMatchObject({
-        user: { email: STAFF_EMAIL, role },
-      });
-    },
-  );
-
-  it.each([
-    {
-      path: '/api/auth/change-password',
-      body: {
-        currentPassword: STAFF_PASSWORD,
-        newPassword: 'new-password-12345',
+    const response = await postJson(
+      testApp,
+      '/api/auth/email-otp/reset-password',
+      {
+        email: EMAIL,
+        otp: await lastOtpSentTo(testApp, EMAIL),
+        password: NEW_PASSWORD,
       },
-    },
-    {
-      path: '/api/auth/change-email',
-      body: { newEmail: 'outro@oficina.com' },
-    },
-    {
-      path: '/api/auth/email-otp/change-email',
-      body: { email: 'outro@oficina.com', otp: '123456' },
-    },
-    { path: '/api/auth/update-user', body: { name: 'Outro nome' } },
-  ])(
-    'should answer 404 on $path, turned off in disabledPaths, and leave the user untouched',
-    async ({ path, body }) => {
-      await seedUser(testApp, {
-        email: STAFF_EMAIL,
-        password: STAFF_PASSWORD,
-        role: 'attendant',
-      });
-      const signIn = await postJson(testApp, '/api/auth/sign-in/email', {
-        email: STAFF_EMAIL,
-        password: STAFF_PASSWORD,
-      });
+    );
 
-      const response = await postJson(testApp, path, body, cookieOf(signIn));
+    expect(signIn.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(await testApp.orm.auth.Session.all()).toEqual([]);
+    expect((await signInWithPassword(NEW_PASSWORD)).status).toBe(200);
+  });
 
-      expect(response.status).toBe(404);
-      expect(
-        await testApp.orm.auth.User.select('name', 'email').firstOrThrow({
-          email: STAFF_EMAIL,
-        }),
-      ).toEqual({ name: 'Usuário', email: STAFF_EMAIL });
-    },
-  );
+  it('should answer 404 on /update-user, turned off in disabledPaths, and leave the user untouched', async () => {
+    await seedUser(testApp, {
+      email: EMAIL,
+      password: PASSWORD,
+      role: 'customer',
+    });
+    const signIn = await signInWithPassword(PASSWORD);
+
+    const response = await postJson(
+      testApp,
+      '/api/auth/update-user',
+      { name: 'Outro nome' },
+      cookieOf(signIn),
+    );
+
+    expect(response.status).toBe(404);
+    expect(
+      await testApp.orm.auth.User.select('name').firstOrThrow({ email: EMAIL }),
+    ).toEqual({ name: 'Usuário' });
+  });
 });

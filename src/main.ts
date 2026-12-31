@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule, ObserveInstrument } from './app.module.js';
@@ -9,9 +10,10 @@ async function bootstrap() {
     instrument: ObserveInstrument,
     bodyParser: false,
   });
+  app.enableCsrfProtection();
   setupTrustProxy(app);
   await setupSwagger(app);
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(app.get(ConfigService).getOrThrow<number>('app.port'));
 }
 
 await bootstrap();

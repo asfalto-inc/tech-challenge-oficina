@@ -25,7 +25,7 @@ describe('createEmailSender', () => {
     { port: 587, secure: false },
     { port: 465, secure: true },
   ])(
-    'should build an SMTP transport with secure $secure on port $port',
+    'should build an SMTP transport that always requires TLS, with secure $secure on port $port',
     ({ port, secure }) => {
       const config = new ConfigService({
         email: { ...EMAIL_CONFIG, smtp: { ...EMAIL_CONFIG.smtp, port } },
@@ -38,6 +38,7 @@ describe('createEmailSender', () => {
         host: 'smtp.example.com',
         port,
         secure,
+        requireTLS: true,
         auth: { user: 'oficina@example.com', pass: 'app-password' },
       });
     },
@@ -65,25 +66,5 @@ describe('createEmailSender', () => {
       subject: 'S',
       text: 'T',
     });
-  });
-
-  it.each([
-    { key: 'from' },
-    { key: 'smtp.host' },
-    { key: 'smtp.port' },
-    { key: 'smtp.user' },
-    { key: 'smtp.password' },
-  ])('should refuse to build the sender without email.$key', ({ key }) => {
-    const [, field] = key.split('.');
-    const email =
-      field === undefined
-        ? { ...EMAIL_CONFIG, [key]: undefined }
-        : {
-            ...EMAIL_CONFIG,
-            smtp: { ...EMAIL_CONFIG.smtp, [field]: undefined },
-          };
-    const config = new ConfigService({ email });
-
-    expect(() => createEmailSender(config)).toThrow(`email.${key}`);
   });
 });

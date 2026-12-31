@@ -39,6 +39,7 @@ export async function startApp(
     bodyParser: false,
     logger: false,
   });
+  app.enableCsrfProtection();
   setupTrustProxy(app);
   await setupSwagger(app);
   await app.listen(0);
@@ -66,9 +67,6 @@ function stubAppEnv(env: Record<string, string>): void {
     NODE_ENV: 'test',
     PORT: '0',
     DATABASE_URL: inject('databaseUrl'),
-    POSTGRES_USER: 'test',
-    POSTGRES_PASSWORD: 'test',
-    POSTGRES_DB: 'test',
     BETTER_AUTH_SECRET: 'integration-better-auth-secret-0123',
     BETTER_AUTH_URL: APP_ORIGIN,
     PASSWORD_PEPPER: 'integration-password-pepper-01234',

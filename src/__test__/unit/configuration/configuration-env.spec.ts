@@ -14,10 +14,6 @@ describe('configurationEnv', () => {
       'DATABASE_URL',
       'postgresql://oficina:secret@localhost:5499/oficina',
     );
-    vi.stubEnv('POSTGRES_USER', 'oficina');
-    vi.stubEnv('POSTGRES_PASSWORD', 'secret');
-    vi.stubEnv('POSTGRES_DB', 'oficina');
-    vi.stubEnv('POSTGRES_PORT', '5499');
     vi.stubEnv('BETTER_AUTH_SECRET', 'better-auth-secret');
     vi.stubEnv('BETTER_AUTH_URL', 'http://localhost:4001');
     vi.stubEnv('PASSWORD_PEPPER', 'password-pepper');
@@ -37,10 +33,6 @@ describe('configurationEnv', () => {
       },
       database: {
         url: 'postgresql://oficina:secret@localhost:5499/oficina',
-        user: 'oficina',
-        password: 'secret',
-        dbName: 'oficina',
-        port: 5499,
       },
       auth: {
         secret: 'better-auth-secret',
@@ -77,16 +69,14 @@ describe('configurationEnv', () => {
     { case: 'unset', value: undefined },
     { case: 'empty', value: '' },
   ])(
-    'should default the app, database and SMTP ports when they are $case',
+    'should default the app and SMTP ports when they are $case',
     ({ value }) => {
       vi.stubEnv('PORT', value);
-      vi.stubEnv('POSTGRES_PORT', value);
       vi.stubEnv('SMTP_PORT', value);
 
       const configuration = configurationEnv();
 
       expect(configuration.app.port).toBe(3000);
-      expect(configuration.database.port).toBe(5436);
       expect(configuration.email.smtp.port).toBe(587);
     },
   );
