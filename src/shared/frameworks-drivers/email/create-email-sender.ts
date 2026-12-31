@@ -11,6 +11,7 @@ export function createEmailSender(config: ConfigService): EmailSender {
     host: config.getOrThrow<string>('email.smtp.host'),
     port,
     secure: port === IMPLICIT_TLS_PORT,
+    requireTLS: true,
     auth: {
       user: config.getOrThrow<string>('email.smtp.user'),
       pass: config.getOrThrow<string>('email.smtp.password'),

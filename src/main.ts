@@ -12,7 +12,7 @@ async function bootstrap() {
   });
   app.enableCsrfProtection();
   setupTrustProxy(app);
-  await setupSwagger(app);
+  setupSwagger(app);
   await app.listen(app.get(ConfigService).getOrThrow<number>('app.port'));
 }
 

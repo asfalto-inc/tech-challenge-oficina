@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
-import { clientIpMiddleware } from '@/modules/authenticate/frameworks-drivers/better-auth/client-ip.middleware.js';
+import { clientIpMiddleware } from '@/modules/authenticate/frameworks-drivers/better-auth/options/client-ip.middleware.js';
 
 const CLIENT_IP_HEADER = 'x-client-ip';
 

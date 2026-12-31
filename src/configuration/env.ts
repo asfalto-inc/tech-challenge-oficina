@@ -18,12 +18,11 @@ const commaSeparatedList = z.string().transform((value) =>
 const envSchema = z.object({
   NODE_ENV: z.enum(ENVIRONMENTS),
   PORT: port.default(3000),
-  TRUSTED_PROXIES: commaSeparatedList.pipe(z.array(ipOrCidr)).default([]),
-  POSTGRES_PORT: port.default(5436),
+  TRUSTED_PROXIES: commaSeparatedList
+    .pipe(z.array(ipOrCidr))
+    .transform((entries) => entries.join(','))
+    .default(''),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  POSTGRES_USER: requiredString,
-  POSTGRES_PASSWORD: requiredString,
-  POSTGRES_DB: requiredString,
   OBSERVE_APP_KEY: requiredString.optional(),
   OBSERVE_APP_SECRET: requiredString.optional(),
   BETTER_AUTH_SECRET: z.string().min(32),

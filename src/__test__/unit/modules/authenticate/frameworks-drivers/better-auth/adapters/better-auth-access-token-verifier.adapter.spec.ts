@@ -9,11 +9,11 @@ import {
   vi,
 } from 'vitest';
 import type { BetterAuth } from '@/modules/authenticate/frameworks-drivers/better-auth/auth.js';
-import { BetterAuthAccessTokenVerifierAdapter } from '@/modules/authenticate/frameworks-drivers/better-auth/better-auth-access-token-verifier.adapter.js';
+import { BetterAuthAccessTokenVerifierAdapter } from '@/modules/authenticate/frameworks-drivers/better-auth/adapters/better-auth-access-token-verifier.adapter.js';
 import {
   BETTER_AUTH_CONFIG,
   makeBetterAuthOptionsFactory,
-} from '../../../../../utils/modules/authenticate/make-better-auth.js';
+} from '../../../../../../utils/modules/authenticate/make-better-auth.js';
 
 const API_URL = BETTER_AUTH_CONFIG.auth.url;
 

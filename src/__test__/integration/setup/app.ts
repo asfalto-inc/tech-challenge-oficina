@@ -41,7 +41,7 @@ export async function startApp(
   });
   app.enableCsrfProtection();
   setupTrustProxy(app);
-  await setupSwagger(app);
+  setupSwagger(app);
   await app.listen(0);
 
   const { options } = app.get<AuthService<BetterAuth>>(AuthService).instance;

@@ -16,7 +16,7 @@ const config = {
     '!src/configuration/trust-proxy.ts',
     '!src/configuration/config-module-options.ts',
     '!src/modules/authenticate/frameworks-drivers/better-auth/auth.ts',
-    '!src/modules/authenticate/frameworks-drivers/better-auth/disabled-paths.ts',
+    '!src/modules/authenticate/frameworks-drivers/better-auth/options/disabled-paths.ts',
     '!src/**/controllers/docs/**',
   ],
   reporters: ['clear-text', 'progress', 'html'],

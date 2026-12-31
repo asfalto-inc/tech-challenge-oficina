@@ -7,14 +7,12 @@ import { ROLES } from '@/shared/application/auth/roles.js';
 import { AuthGuard } from '@/shared/interface-adapters/auth/auth.guard.js';
 import type { AuthenticatedRequest } from '@/shared/interface-adapters/auth/authenticated-request.js';
 import { Public } from '@/shared/interface-adapters/auth/public.decorator.js';
-import { RequireSession } from '@/shared/interface-adapters/auth/require-session.decorator.js';
 import { FakeAccessTokenVerifier } from '../../../../fakes/shared/fake-access-token-verifier.js';
 import { FakeSessionReader } from '../../../../fakes/shared/fake-session-reader.js';
 import { makeAuthenticatedUser } from '../../../../utils/shared/make-authenticated-user.js';
 import { makeExecutionContext } from '../../../../utils/shared/make-execution-context.js';
 
 const ACCESS_TOKEN = 'header.payload.signature';
-const REFRESH_TOKEN = 'token.signature';
 const COOKIE =
   'better-auth.session_data=jwt; better-auth.session_token=token.signature';
 const RENEWED_COOKIES = [
@@ -31,22 +29,11 @@ class RoutesController {
   @Public()
   @Get('public')
   publicRoute(): void {}
-
-  @RequireSession()
-  @Get('session')
-  sessionRoute(): void {}
 }
 
 @Public()
 @Controller('open')
 class PublicController {
-  @Get()
-  route(): void {}
-}
-
-@RequireSession()
-@Controller('account')
-class SessionController {
   @Get()
   route(): void {}
 }
@@ -138,16 +125,6 @@ describe('AuthGuard', () => {
     expect(request.user).toBeUndefined();
   });
 
-  it('should refuse the refresh token on a protected route', async () => {
-    sessionReader.seedSession(`Bearer ${REFRESH_TOKEN}`, { user: ATTENDANT });
-    const request = requestWith({ authorization: `Bearer ${REFRESH_TOKEN}` });
-
-    const activation = activate(RoutesController, 'protectedRoute', request);
-
-    await expect(activation).rejects.toThrow(UnauthorizedException);
-    expect(request.user).toBeUndefined();
-  });
-
   it('should send the renewed cookies in a response that no cache may store', async () => {
     sessionReader.seedJwtCookie(COOKIE, {
       user: ATTENDANT,
@@ -206,80 +183,6 @@ describe('AuthGuard', () => {
       expect(request.user).toBeUndefined();
     },
   );
-
-  it.each([
-    {
-      credential: 'access token',
-      headers: { authorization: `Bearer ${ACCESS_TOKEN}` },
-    },
-    { credential: 'cookies', headers: { cookie: COOKIE } },
-  ])(
-    'should still put the user of the $credential on the request of a public route',
-    async ({ headers }) => {
-      accessTokenVerifier.seed(ACCESS_TOKEN, ATTENDANT);
-      sessionReader.seedJwtCookie(COOKIE, { user: ATTENDANT });
-      const request = requestWith(headers);
-
-      await activate(RoutesController, 'publicRoute', request);
-
-      expect(request.user).toEqual(ATTENDANT);
-    },
-  );
-
-  it.each([
-    { route: 'sessionRoute', controller: RoutesController },
-    { route: 'route', controller: SessionController },
-  ])(
-    'should read the session itself on $route of $controller.name, by cookie or by refresh token',
-    async ({ route, controller }) => {
-      const authorization = `Bearer ${REFRESH_TOKEN}`;
-      sessionReader.seedSession(COOKIE, { user: ATTENDANT });
-      sessionReader.seedSession(authorization, { user: ATTENDANT });
-      const fromBrowser = requestWith({ cookie: COOKIE });
-      const fromApp = requestWith({ authorization });
-
-      await activate(controller, route, fromBrowser);
-      await activate(controller, route, fromApp);
-
-      expect(fromBrowser.user).toEqual(ATTENDANT);
-      expect(fromApp.user).toEqual(ATTENDANT);
-    },
-  );
-
-  it.each([
-    {
-      credential: 'access token',
-      headers: { authorization: `Bearer ${ACCESS_TOKEN}` },
-    },
-    { credential: 'JWT cookie', headers: { cookie: COOKIE } },
-  ])(
-    'should refuse a valid $credential on a route that requires the session, once that session has ended',
-    async ({ headers }) => {
-      accessTokenVerifier.seed(ACCESS_TOKEN, ATTENDANT);
-      sessionReader.seedJwtCookie(COOKIE, { user: ATTENDANT });
-      const request = requestWith(headers);
-
-      const activation = activate(RoutesController, 'sessionRoute', request);
-
-      await expect(activation).rejects.toThrow(UnauthorizedException);
-      expect(request.user).toBeUndefined();
-    },
-  );
-
-  it('should also send the renewed cookies on a route that requires the session', async () => {
-    sessionReader.seedSession(COOKIE, {
-      user: ATTENDANT,
-      cookiesToSet: RENEWED_COOKIES,
-    });
-
-    await activate(
-      RoutesController,
-      'sessionRoute',
-      requestWith({ cookie: COOKIE }),
-    );
-
-    expect(response.getHeader('set-cookie')).toEqual(RENEWED_COOKIES);
-  });
 });
 
 function requestWith(

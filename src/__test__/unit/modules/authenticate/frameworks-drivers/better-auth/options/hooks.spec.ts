@@ -8,8 +8,8 @@ import {
   type MockInstance,
 } from 'vitest';
 import type { BetterAuth } from '@/modules/authenticate/frameworks-drivers/better-auth/auth.js';
-import { hooks } from '@/modules/authenticate/frameworks-drivers/better-auth/hooks.js';
-import { makeBetterAuth } from '../../../../../utils/modules/authenticate/make-better-auth.js';
+import { hooks } from '@/modules/authenticate/frameworks-drivers/better-auth/options/hooks.js';
+import { makeBetterAuth } from '../../../../../../utils/modules/authenticate/make-better-auth.js';
 
 type AuthContext = Awaited<BetterAuth['$context']>;
 type HookContext = Parameters<typeof hooks.before>[0];

@@ -4,7 +4,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BetterAuth } from '@/modules/authenticate/frameworks-drivers/better-auth/auth.js';
 import type { Role } from '@/shared/application/auth/roles.js';
 import { RequirePermissions } from '@/shared/interface-adapters/auth/require-permissions.decorator.js';
-import { RequireSession } from '@/shared/interface-adapters/auth/require-session.decorator.js';
 import { startApp, stopApp, type TestApp } from '../../../setup/app.js';
 import {
   accessTokenFor,
@@ -18,7 +17,6 @@ import { truncateAll } from '../../../setup/prisma.js';
 
 const EMAIL = 'funcionario@oficina.com';
 const PASSWORD = 'staff-password-123';
-const SESSION_PATH = '/test-supplies/with-session';
 
 @Controller('test-supplies')
 class SuppliesTestController {
@@ -26,12 +24,6 @@ class SuppliesTestController {
   @Get()
   create(): { created: boolean } {
     return { created: true };
-  }
-
-  @RequireSession()
-  @Get('with-session')
-  checkSession(): { checked: boolean } {
-    return { checked: true };
   }
 }
 
@@ -134,38 +126,4 @@ describe('AuthGuard and PermissionsGuard', () => {
       expect(await response.json()).toEqual({ created: true });
     },
   );
-
-  it('should refuse a browser whose session has ended on a route with @RequireSession, even while its JWT is still valid', async () => {
-    const cookie = cookieOf(await signInAs('mechanic'));
-    const beforeEnding = await getWithCookie(testApp, SESSION_PATH, cookie);
-    await testApp.orm.auth.Session.where((session) =>
-      session.user.some({ email: EMAIL }),
-    ).deleteAll();
-
-    const afterEnding = await getWithCookie(testApp, SESSION_PATH, cookie);
-
-    expect(beforeEnding.status).toBe(200);
-    expect(afterEnding.status).toBe(401);
-  });
-
-  it('should take the refresh token of a mobile app, not its JWT, on a route with @RequireSession', async () => {
-    const refreshToken = refreshTokenOf(await signInAs('mechanic'));
-    const accessToken = await accessTokenFor(testApp, refreshToken);
-
-    const withAccessToken = await sendFromMobileApp(
-      testApp,
-      'GET',
-      SESSION_PATH,
-      { bearerToken: accessToken },
-    );
-    const withRefreshToken = await sendFromMobileApp(
-      testApp,
-      'GET',
-      SESSION_PATH,
-      { bearerToken: refreshToken },
-    );
-
-    expect(withAccessToken.status).toBe(401);
-    expect(withRefreshToken.status).toBe(200);
-  });
 });

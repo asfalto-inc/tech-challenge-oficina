@@ -1,9 +1,9 @@
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BetterAuthPermissionCheckerAdapter } from '@/modules/authenticate/frameworks-drivers/better-auth/better-auth-permission-checker.adapter.js';
+import { BetterAuthPermissionCheckerAdapter } from '@/modules/authenticate/frameworks-drivers/better-auth/adapters/better-auth-permission-checker.adapter.js';
 import type { Permissions } from '@/shared/application/auth/permissions.js';
 import { ROLES, type Role } from '@/shared/application/auth/roles.js';
-import { makeBetterAuth } from '../../../../../utils/modules/authenticate/make-better-auth.js';
+import { makeBetterAuth } from '../../../../../../utils/modules/authenticate/make-better-auth.js';
 
 type PermissionRule = {
   rule: string;
