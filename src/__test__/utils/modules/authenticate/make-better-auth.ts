@@ -12,7 +12,6 @@ import { FakeErrorReporter } from '../../../fakes/shared/fake-error-reporter.js'
 
 type BetterAuthOptionsFactoryOverrides = {
   config?: Record<string, unknown>;
-  prisma?: PrismaService;
   emailSender?: EmailSender;
   errorReporter?: ErrorReporter;
 };
@@ -23,18 +22,13 @@ export const BETTER_AUTH_CONFIG = {
   database: { url: 'postgresql://oficina:oficina@localhost:5436/oficina' },
 };
 
-export function makeUnconnectedPrismaService(): PrismaService {
-  return new PrismaService(new ConfigService(BETTER_AUTH_CONFIG));
-}
-
 export function makeBetterAuthOptionsFactory({
   config = BETTER_AUTH_CONFIG,
-  prisma = makeUnconnectedPrismaService(),
   emailSender = new FakeEmailSender(),
   errorReporter = new FakeErrorReporter(),
 }: BetterAuthOptionsFactoryOverrides = {}): BetterAuthOptionsFactory {
   return new BetterAuthOptionsFactory(
-    prisma,
+    new PrismaService(new ConfigService(BETTER_AUTH_CONFIG)),
     new ConfigService(config),
     new FakePasswordHasher(),
     emailSender,

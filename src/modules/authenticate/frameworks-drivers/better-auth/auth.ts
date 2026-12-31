@@ -1,7 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
-import { admin as adminPlugin, emailOTP, openAPI } from 'better-auth/plugins';
+import { admin as adminPlugin } from 'better-auth/plugins/admin';
+import { bearer } from 'better-auth/plugins/bearer';
+import { emailOTP } from 'better-auth/plugins/email-otp';
+import { haveIBeenPwned } from 'better-auth/plugins/haveibeenpwned';
+import { jwt } from 'better-auth/plugins/jwt';
+import { openAPI } from 'better-auth/plugins/open-api';
 import { prismaAdapter } from '@prisma/orm-better-auth';
 import {
   PASSWORD_HASHER,
@@ -20,12 +25,14 @@ import { PrismaService } from '@/shared/frameworks-drivers/database/prisma.servi
 import {
   ac,
   roles,
-} from '@/modules/authenticate/frameworks-drivers/better-auth/permissions.js';
+} from '@/modules/authenticate/frameworks-drivers/better-auth/options/permissions.js';
 import {
   CLIENT_IP_HEADER,
   clientIpMiddleware,
-} from '@/modules/authenticate/frameworks-drivers/better-auth/client-ip.middleware.js';
-import { DISABLED_PATHS } from '@/modules/authenticate/frameworks-drivers/better-auth/disabled-paths.js';
+} from '@/modules/authenticate/frameworks-drivers/better-auth/options/client-ip.middleware.js';
+import { DISABLED_PATHS } from '@/modules/authenticate/frameworks-drivers/better-auth/options/disabled-paths.js';
+import { hooks } from '@/modules/authenticate/frameworks-drivers/better-auth/options/hooks.js';
+import { toRole } from '@/modules/authenticate/frameworks-drivers/better-auth/options/to-role.js';
 
 const OTP_SUBJECTS = {
   'sign-in': 'Seu código de acesso',
@@ -35,6 +42,9 @@ const OTP_SUBJECTS = {
 } as const;
 
 type OtpType = keyof typeof OTP_SUBJECTS;
+
+const JWT_COOKIE_MAX_AGE_SECONDS = 5 * 60;
+const FRESH_SESSION_MAX_AGE_SECONDS = 15 * 60;
 
 @Injectable()
 export class BetterAuthOptionsFactory {
@@ -53,6 +63,8 @@ export class BetterAuthOptionsFactory {
         baseURL: this.config.getOrThrow<string>('auth.url'),
         basePath: '/api/auth',
         database: this.database(),
+        session: this.session(),
+        hooks,
         rateLimit: this.rateLimit(),
         advanced: this.advanced(),
         emailAndPassword: this.emailAndPassword(),
@@ -61,6 +73,9 @@ export class BetterAuthOptionsFactory {
           this.emailOtp(),
           this.accessControl(),
           openAPI({ disableDefaultReference: true }),
+          this.accessToken(),
+          this.refreshToken(),
+          this.leakedPasswordCheck(),
         ],
       }),
       middleware: clientIpMiddleware,
@@ -68,7 +83,19 @@ export class BetterAuthOptionsFactory {
   }
 
   private database() {
-    return prismaAdapter(this.prisma.db);
+    return prismaAdapter(this.prisma.db, { transaction: true });
+  }
+
+  private session() {
+    return {
+      disableSessionRefresh: true,
+      freshAge: FRESH_SESSION_MAX_AGE_SECONDS,
+      cookieCache: {
+        enabled: true,
+        strategy: 'jwt',
+        maxAge: JWT_COOKIE_MAX_AGE_SECONDS,
+      },
+    } satisfies BetterAuthOptions['session'];
   }
 
   private rateLimit() {
@@ -79,6 +106,7 @@ export class BetterAuthOptionsFactory {
 
   private advanced() {
     return {
+      database: { generateId: 'uuid' },
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
       backgroundTasks: {
         handler: (task) => {
@@ -94,6 +122,7 @@ export class BetterAuthOptionsFactory {
       disableSignUp: true,
       minPasswordLength: 8,
       maxPasswordLength: 128,
+      revokeSessionsOnPasswordReset: true,
       password: {
         hash: (password) => this.passwordHasher.hash(password),
         verify: ({ hash, password }) =>
@@ -117,6 +146,23 @@ export class BetterAuthOptionsFactory {
       roles,
       defaultRole: ROLES.customer,
       adminRoles: [ROLES.manager],
+    });
+  }
+
+  private accessToken() {
+    return jwt({
+      disableSettingJwtHeader: true,
+      jwt: { definePayload: ({ user }) => ({ role: toRole(user['role']) }) },
+    });
+  }
+
+  private refreshToken() {
+    return bearer({ requireSignature: true });
+  }
+
+  private leakedPasswordCheck() {
+    return haveIBeenPwned({
+      enabled: this.config.getOrThrow<string>('app.env') !== 'test',
     });
   }
 

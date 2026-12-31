@@ -8,6 +8,10 @@
       "model": "Account",
       "namespace": "auth"
     },
+    "jwks": {
+      "model": "Jwks",
+      "namespace": "auth"
+    },
     "sessions": {
       "model": "Session",
       "namespace": "auth"
@@ -37,7 +41,7 @@
               "accessTokenExpiresAt": {
                 "nullable": true,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -54,7 +58,7 @@
               "createdAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -64,7 +68,7 @@
               "id": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/text@1",
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               },
@@ -99,7 +103,7 @@
               "refreshTokenExpiresAt": {
                 "nullable": true,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -116,7 +120,7 @@
               "updatedAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -126,7 +130,7 @@
               "userId": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/text@1",
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               }
@@ -195,22 +199,36 @@
               "table": "accounts"
             }
           },
-          "Session": {
+          "Jwks": {
             "fields": {
+              "alg": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "createdAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
                   }
                 }
               },
-              "expiresAt": {
-                "nullable": false,
+              "crv": {
+                "nullable": true,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "expiresAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -220,7 +238,80 @@
               "id": {
                 "nullable": false,
                 "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "privateKey": {
+                "nullable": false,
+                "type": {
                   "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "publicKey": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "alg": {
+                  "column": "alg"
+                },
+                "createdAt": {
+                  "column": "created_at"
+                },
+                "crv": {
+                  "column": "crv"
+                },
+                "expiresAt": {
+                  "column": "expires_at"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "privateKey": {
+                  "column": "private_key"
+                },
+                "publicKey": {
+                  "column": "public_key"
+                }
+              },
+              "namespaceId": "auth",
+              "table": "jwks"
+            }
+          },
+          "Session": {
+            "fields": {
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "expiresAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               },
@@ -248,7 +339,7 @@
               "updatedAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -265,7 +356,7 @@
               "userId": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/text@1",
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               }
@@ -327,7 +418,7 @@
               "banExpires": {
                 "nullable": true,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -351,7 +442,7 @@
               "createdAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -375,7 +466,7 @@
               "id": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/text@1",
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               },
@@ -403,7 +494,7 @@
               "updatedAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -488,7 +579,7 @@
               "createdAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -498,7 +589,7 @@
               "expiresAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -508,7 +599,7 @@
               "id": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/text@1",
+                  "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
               },
@@ -522,7 +613,7 @@
               "updatedAt": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/timestamp-date@1",
+                  "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
                   "typeParams": {
                     "precision": 3
@@ -580,8 +671,8 @@
                   "nullable": true
                 },
                 "access_token_expires_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": true,
                   "typeParams": {
                     "precision": 3
@@ -593,8 +684,8 @@
                   "nullable": false
                 },
                 "created_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "default": {
                     "expression": "now()",
                     "kind": "function"
@@ -605,8 +696,8 @@
                   }
                 },
                 "id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": false
                 },
                 "id_token": {
@@ -630,8 +721,8 @@
                   "nullable": true
                 },
                 "refresh_token_expires_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": true,
                   "typeParams": {
                     "precision": 3
@@ -643,16 +734,16 @@
                   "nullable": true
                 },
                 "updated_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": false,
                   "typeParams": {
                     "precision": 3
                   }
                 },
                 "user_id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": false
                 }
               },
@@ -695,11 +786,64 @@
               },
               "uniques": []
             },
+            "jwks": {
+              "columns": {
+                "alg": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "created_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "crv": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "expires_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "private_key": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "public_key": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
             "sessions": {
               "columns": {
                 "created_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "default": {
                     "expression": "now()",
                     "kind": "function"
@@ -710,16 +854,16 @@
                   }
                 },
                 "expires_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": false,
                   "typeParams": {
                     "precision": 3
                   }
                 },
                 "id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": false
                 },
                 "impersonated_by": {
@@ -738,8 +882,8 @@
                   "nullable": false
                 },
                 "updated_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": false,
                   "typeParams": {
                     "precision": 3
@@ -751,8 +895,8 @@
                   "nullable": true
                 },
                 "user_id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": false
                 }
               },
@@ -805,8 +949,8 @@
             "users": {
               "columns": {
                 "ban_expires": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": true,
                   "typeParams": {
                     "precision": 3
@@ -827,8 +971,8 @@
                   "nullable": true
                 },
                 "created_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "default": {
                     "expression": "now()",
                     "kind": "function"
@@ -853,8 +997,8 @@
                   "nullable": false
                 },
                 "id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": false
                 },
                 "image": {
@@ -873,8 +1017,8 @@
                   "nullable": true
                 },
                 "updated_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": false,
                   "typeParams": {
                     "precision": 3
@@ -901,8 +1045,8 @@
             "verifications": {
               "columns": {
                 "created_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "default": {
                     "expression": "now()",
                     "kind": "function"
@@ -913,16 +1057,16 @@
                   }
                 },
                 "expires_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": false,
                   "typeParams": {
                     "precision": 3
                   }
                 },
                 "id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
                   "nullable": false
                 },
                 "identifier": {
@@ -931,8 +1075,8 @@
                   "nullable": false
                 },
                 "updated_at": {
-                  "codecId": "pg/timestamp-date@1",
-                  "dataType": "pg/timestamp",
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
                   "nullable": false,
                   "typeParams": {
                     "precision": 3
@@ -974,7 +1118,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "657ccfc3f8a0772e47d8d8a356579bea3caabba9a3b34704d8d1e3f55be5fadb"
+    "storageHash": "4673dbf4d6e33a0a6db7dd8295b79a00e95133085f9af6932145c11e657240c4"
   },
   "execution": {
     "executionHash": "95b4aaf2129b62431ad1742e62a22630ba5b1a59a5a1b8a75c672a3625ab80ee",

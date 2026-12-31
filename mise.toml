@@ -132,5 +132,5 @@ run = "pnpm db:studio"
 # Autenticação
 
 [tasks."auth:create-manager"]
-description = "Cria o primeiro gestor (precisa do banco migrado). Uso: mise run auth:create-manager -- --name \"Nome\" --email gestor@oficina.com --password \"senha-forte\""
+description = "Cria o primeiro gestor (precisa do banco migrado). Uso: mise run auth:create-manager -- --name \"Nome\" --email gestor@oficina.com --password \"uma-senha-so-sua\""
 run = "pnpm auth:create-manager"

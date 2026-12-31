@@ -6,8 +6,6 @@ export function makeAuthenticatedUser(
 ): AuthenticatedUser {
   return {
     id: 'user-1',
-    name: 'Lucas',
-    email: 'lucas@oficina.com',
     role: ROLES.customer,
     ...overrides,
   };

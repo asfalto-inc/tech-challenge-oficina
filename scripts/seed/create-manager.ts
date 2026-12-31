@@ -20,7 +20,7 @@ async function createManager(): Promise<void> {
 
   if (!name || !email || !password) {
     throw new Error(
-      'Uso: pnpm auth:create-manager --name "Nome" --email gestor@oficina.com --password "senha-forte"',
+      'Uso: pnpm auth:create-manager --name "Nome" --email gestor@oficina.com --password "uma-senha-so-sua"',
     );
   }
 
@@ -33,7 +33,13 @@ async function createManager(): Promise<void> {
   try {
     const authService = app.get<AuthService<BetterAuth>>(AuthService);
     const { user } = await authService.api.createUser({
-      body: { name, email, password, role: ROLES.manager },
+      body: {
+        name,
+        email,
+        password,
+        role: ROLES.manager,
+        data: { emailVerified: true },
+      },
     });
 
     logger.log(`Gestor criado: ${user.email}`);

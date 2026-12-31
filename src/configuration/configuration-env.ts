@@ -6,10 +6,6 @@ export default () => ({
   },
   database: {
     url: process.env.DATABASE_URL,
-    user: process.env.POSTGRES_USER,
-    password: process.env.POSTGRES_PASSWORD,
-    dbName: process.env.POSTGRES_DB,
-    port: _toNumber(process.env.POSTGRES_PORT, 5436),
   },
   auth: {
     secret: process.env.BETTER_AUTH_SECRET,

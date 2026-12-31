@@ -14,8 +14,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
  * @example
  * // 401 do AuthGuard: `message` em texto e sem `error`
  * { "statusCode": 401, "message": "Unauthorized" }
- *
- * @see DomainErrorResponseDto para o formato dos erros de domínio.
  */
 export class HttpErrorResponseDto {
   @ApiProperty({ example: 400 })

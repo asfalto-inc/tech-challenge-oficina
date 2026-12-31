@@ -190,6 +190,8 @@ O Postgres não tem versões LTS: cada versão principal recebe correções por 
 
 Para mudar o banco, edite o schema e rode os três primeiros comandos, nessa ordem. Versione juntos o schema, o contrato e a pasta `migrations/`.
 
+**Ids e datas.** Todo id é `uuid` (`@db.Uuid`) e toda data com hora é `timestamptz` com milissegundos (`@db.Timestamptz(3)`), como no modelo do banco.
+
 **Banco local criado com o Prisma 7.** Rode uma vez `pnpm prisma db sign`. Ele confere se as tabelas batem com o contrato e registra isso no banco, sem mexer nas tabelas nem nos dados. Se ele recusar, as tabelas são de uma versão antiga do schema ou não existem: o `pnpm prisma db update` ajusta o banco e pergunta antes de apagar qualquer dado. Um banco vazio não precisa de nada disso: o `pnpm db:migrate` cria tudo.
 
 Para usar o banco em um módulo, importe o `SharedModule` e injete o `PrismaService`. Os models ficam em `db.orm.<schema do Postgres>`:
@@ -213,73 +215,123 @@ O `PrismaService` só abre a conexão na primeira query, então a API sobe mesmo
 
 ### Documentação da API: Swagger
 
-A documentação OpenAPI junta as rotas dos controllers do Nest, geradas pelo `@nestjs/swagger`, e as do Better Auth, montadas em `src/configuration/swagger.ts`:
+O `/docs` tem duas fontes, e o seletor no topo da página troca entre elas (`urls`, em `src/configuration/swagger.ts`):
 
-| Endereço                        | Conteúdo                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------- |
-| http://localhost:3000/docs      | Interface do Swagger UI, para explorar e testar as rotas                  |
-| http://localhost:3000/docs-json | O documento OpenAPI em JSON (para Postman, Insomnia, geradores de client) |
+| Fonte                | Rotas                                            | Documento OpenAPI em JSON (para Postman, Insomnia, geradores de client) |
+| -------------------- | ------------------------------------------------ | ----------------------------------------------------------------------- |
+| **Login e usuários** | `/api/auth/*`, do Better Auth                    | http://localhost:3000/api/auth/open-api/generate-schema                 |
+| **Oficina**          | as dos nossos controllers (nenhuma por enquanto) | http://localhost:3000/docs-json                                         |
 
-**Rotas do Better Auth no mesmo documento.** As rotas `/api/auth/*` não são controllers do Nest (a `@thallesp/nestjs-better-auth` entrega as requisições direto ao handler do Better Auth), então o `@nestjs/swagger` não as vê. O plugin [`openAPI`](https://www.better-auth.com/docs/plugins/open-api) do Better Auth gera o documento delas, e o `setupSwagger` junta esse documento ao do Nest:
+As rotas `/api/auth/*` não são controllers do Nest (a `@thallesp/nestjs-better-auth` entrega as requisições direto ao handler do Better Auth), então o `@nestjs/swagger` não as vê. Quem gera o documento delas é o plugin [`openAPI`](https://www.better-auth.com/docs/plugins/open-api) do Better Auth. As rotas desligadas em `disabledPaths` não aparecem (veja "Rotas do Better Auth ligadas"). A página própria do plugin (`/api/auth/reference`) fica desligada (`disableDefaultReference`). Os erros dessas rotas seguem o formato do Better Auth (`{ code, message }`), não o `HttpErrorResponseDto`.
 
-- cada caminho ganha o prefixo `basePath` (`/api/auth`), declarado na configuração do Better Auth;
-- as tags viram `better-auth`, `better-auth/email-otp` e `better-auth/admin`;
-- sai o `bearerAuth` que o plugin põe em cada rota, porque a sessão vai no cookie;
-- a página própria do plugin (`/api/auth/reference`) fica desligada (`disableDefaultReference`), e a documentação fica só no `/docs`;
-- as rotas desligadas em `disabledPaths` não aparecem (veja "Rotas do Better Auth ligadas").
-
-Os erros dessas rotas seguem o formato do Better Auth (`{ message }`), não o `HttpErrorResponseDto`. Como o documento do Better Auth é gerado com `await`, o `setupSwagger` é assíncrono e o `main.ts` espera por ele.
+**Como testar uma rota protegida no `/docs`.** Faça o login pela fonte "Login e usuários": o navegador guarda os cookies e passa a enviá-los sozinho nas duas fontes, sem preencher nada. Abra a página no mesmo endereço da `BETTER_AUTH_URL`, porque é para ele que as rotas de login são chamadas. O botão **Authorize** serve para testar como um app. Em "Login e usuários", o `bearerAuth` recebe o refresh token (header `set-auth-token` da resposta do login). Em "Oficina", o `accessToken` recebe o JWT de `GET /api/auth/token`. As rotas dos controllers aceitam os cookies ou o `accessToken` (o padrão, com `addSecurityRequirements` no `swagger.ts`).
 
 Ao criar rotas, documente as respostas com `@ApiOkResponse()`, `@ApiCreatedResponse()` ou `@ApiResponse({ status, description })`. DTOs com class-validator precisam de `@ApiProperty()` nos campos.
 
-**Validação da entrada.** O corpo, a query e os parâmetros das rotas são validados por DTOs com [class-validator](https://github.com/typestack/class-validator). O `ValidationPipe` é global, registrado como `APP_PIPE` no `src/app.module.ts` (por isso os testes de integração também o recebem), com `whitelist` e `forbidNonWhitelisted`: um campo que o DTO não declara faz a requisição responder 400. Importe o DTO no controller como valor (`import { SetPasswordDto }`), nunca com `import type`: o pipe usa a classe em tempo de execução.
+**Validação da entrada.** O corpo, a query e os parâmetros das rotas são validados por DTOs com [class-validator](https://github.com/typestack/class-validator). O `ValidationPipe` é global, registrado como `APP_PIPE` no `src/app.module.ts` (por isso os testes de integração também o recebem), com `whitelist` e `forbidNonWhitelisted`: um campo que o DTO não declara faz a requisição responder 400. Importe o DTO no controller como valor (`import { CreateCustomerDto }`), nunca com `import type`: o pipe usa a classe em tempo de execução.
 
 ### Autenticação: Better Auth
 
-A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono do schema `auth` do Postgres, com as tabelas `users`, `sessions`, `accounts` e `verifications` (models em `prisma/schema/auth.prisma`, colunas em snake_case com `@map`). Ele chega ao banco pelo [`@prisma/orm-better-auth`](https://www.npmjs.com/package/@prisma/orm-better-auth), o adapter da própria Prisma. Nenhum outro módulo lê essas tabelas: o usuário logado chega pela sessão da requisição.
+A autenticação usa o [Better Auth](https://www.better-auth.com), integrado ao Nest pela [`@thallesp/nestjs-better-auth`](https://github.com/ThallesP/nestjs-better-auth). O módulo é o `src/modules/authenticate/`, dono do schema `auth` do Postgres, com as tabelas `users`, `sessions`, `accounts`, `verifications` e `jwks` (models em `prisma/schema/auth.prisma`, colunas em snake_case com `@map`). Ele chega ao banco pelo [`@prisma/orm-better-auth`](https://www.npmjs.com/package/@prisma/orm-better-auth), o adapter da própria Prisma. Nenhum outro módulo lê essas tabelas: o usuário logado chega pelo `@CurrentUser()`.
 
-**Fluxo.** Todo usuário é cadastrado antes de entrar: o funcionário (atendente, mecânico ou gestor) por um gestor, o cliente pelo atendente (RF01). Qualquer um deles entra com um código enviado por e-mail e, se quiser, define uma senha (`POST /account/password`) e passa a poder entrar também com e-mail e senha.
+**Fluxo.** Todo usuário é cadastrado antes de entrar: o funcionário (atendente, mecânico ou gestor) por um gestor, o cliente pelo atendente (RF01). Qualquer um deles entra com um código enviado por e-mail e, se quiser, cria uma senha com outro código e passa a poder entrar também com e-mail e senha.
 
 | Rota                                                                                     | Para que serve                                                                                                                                        |
 | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/auth/email-otp/send-verification-otp`                                         | Envia o código por e-mail (`{ email, type: "sign-in" }`)                                                                                              |
 | `POST /api/auth/sign-in/email-otp`                                                       | Entra com o código (`{ email, otp }`). Só para usuário cadastrado                                                                                     |
-| `POST /account/password`                                                                 | Define a senha de quem ainda não tem (`{ password }`, logado)                                                                                         |
 | `POST /api/auth/sign-in/email`                                                           | Entra com e-mail e senha                                                                                                                              |
-| `POST /api/auth/email-otp/request-password-reset` e `/api/auth/email-otp/reset-password` | Redefine a senha com um código por e-mail                                                                                                             |
-| `PATCH /account/password`                                                                | Troca a senha pedindo a atual (`{ currentPassword, newPassword }`, logado). Encerra todas as sessões do usuário e devolve o cookie de uma sessão nova |
-| `GET /api/auth/get-session`                                                              | Devolve a sessão e o usuário logado, com o papel (`user.role`)                                                                                        |
+| `POST /api/auth/email-otp/request-password-reset` e `/api/auth/email-otp/reset-password` | Cria a primeira senha ou redefine a esquecida: a primeira rota manda o código (`{ email }`), a segunda grava a senha (`{ email, otp, password }`)     |
+| `POST /api/auth/change-password`                                                         | Troca a senha pedindo a atual (`{ currentPassword, newPassword }`, logado). Encerra todas as sessões do usuário e já devolve os tokens da sessão nova |
+| `GET /api/auth/get-session`                                                              | Devolve a sessão e o usuário logado, com nome, e-mail e papel (`user.role`)                                                                           |
+| `GET /api/auth/token`                                                                    | Troca o refresh token de um app por um JWT. A aplicação web não precisa dela                                                                          |
 | `POST /api/auth/admin/create-user`                                                       | Gestor cria um usuário (`{ name, email, password?, role }`). Sem senha, ele entra pelo código                                                         |
-| `POST /api/auth/admin/set-role`, `/api/auth/admin/set-user-password` e outras `/admin/*` | Gestor troca o papel, redefine a senha, lista e bane usuários                                                                                         |
+| `POST /api/auth/admin/set-role`, `/api/auth/admin/set-user-password` e outras `/admin/*` | Gestor troca o papel, redefine a senha, lista e bane usuários. As que alteram usuários exigem um login dos últimos 15 minutos                         |
 
-As rotas `/api/auth/*` são do próprio Better Auth e aparecem no `/docs` com as tags `better-auth` (veja "Documentação da API: Swagger").
+As rotas `/api/auth/*` são do próprio Better Auth e aparecem no `/docs`, na fonte "Login e usuários" (veja "Documentação da API: Swagger").
 
-**Rotas do Better Auth ligadas.** Ficam ligadas só as rotas que o projeto usa: as da tabela acima, `GET /api/auth/ok`, `POST /api/auth/sign-out` e as do gestor em `/api/auth/admin/*` (criar, consultar, trocar papel e senha, banir, encerrar sessões, remover e entrar como outro usuário). As demais estão em `DISABLED_PATHS` (`frameworks-drivers/better-auth/disabled-paths.ts`), passado ao `disabledPaths`: respondem 404 e não aparecem no `/docs`. Ficam desligadas, entre outras, as que deixariam o usuário mudar a própria conta por fora das regras: trocar o e-mail (`/change-email`, `/email-otp/change-email`; o e-mail é do Customers, ADR 005), o nome (`/update-user`), a senha sem encerrar as sessões (`/change-password`) e apagar a conta (`/delete-user`). O `disabledPaths` só barra a chamada HTTP: o `auth.api.*`, usado pelos guards e pelos adapters, continua funcionando. Ele compara o caminho exato, então rotas com parâmetro (`/callback/:id`, `/reset-password/:token`) só saem do `/docs`; no servidor elas falham sozinhas, porque não há login social nem redefinição por link configurados. Toda rota que algum papel usa (cliente, atendente, mecânico ou gestor) aparece no `/docs`, e o `swagger.spec.ts` confere a lista exata das rotas documentadas, do Nest e do Better Auth: rota nova, ligada ou escondida do Swagger muda essa lista. Para ligar uma rota, tire-a do `DISABLED_PATHS` e acrescente-a à lista esperada no `swagger.spec.ts`.
+**Rotas do Better Auth ligadas.** Ficam ligadas só as rotas que o projeto usa: as da tabela acima, `GET /api/auth/ok`, `POST /api/auth/sign-out` e as do gestor em `/api/auth/admin/*` (criar, consultar, trocar papel e senha, banir, encerrar sessões, remover e entrar como outro usuário). As demais estão em `DISABLED_PATHS` (`frameworks-drivers/better-auth/options/disabled-paths.ts`), passado ao `disabledPaths`: respondem 404 e não aparecem no `/docs`. Ficam desligadas, entre outras, as que deixariam o usuário mudar a própria conta por fora das regras: trocar o e-mail (`/change-email`, `/email-otp/change-email`; o e-mail é do Customers, ADR 005), o nome (`/update-user`) e apagar a conta (`/delete-user`). O `disabledPaths` só barra a chamada HTTP: o `auth.api.*`, usado pelos guards e pelos adapters, continua funcionando. Ele compara o caminho exato, então rotas com parâmetro (`/callback/:id`, `/reset-password/:token`) só saem do `/docs`; no servidor elas falham sozinhas, porque não há login social nem redefinição por link configurados. Toda rota que algum papel usa (cliente, atendente, mecânico ou gestor) aparece no `/docs`. Para ligar uma rota, tire-a do `DISABLED_PATHS`. Ao atualizar o Better Auth ou acrescentar um plugin, veja no `/docs` se apareceu rota nova e desligue a que o projeto não usa: nenhum teste avisa.
+
+**JWT e refresh token.** Quem entra recebe dois tokens. A aplicação web os recebe em cookies, e um app (React Native) os recebe e envia em headers:
+
+|                      | JWT (access token)                                                                        | Refresh token                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Para que serve**   | Autentica cada requisição. A API confere a assinatura e a validade, sem consultar o banco | Consegue outro JWT quando o atual vence. É a sessão do Better Auth, gravada em `auth.sessions` |
+| **Na aplicação web** | Cookie `better-auth.session_data`, vale 5 minutos                                         | Cookie `better-auth.session_token`, vale 7 dias a partir do login                              |
+| **No app**           | Corpo de `GET /api/auth/token`, vale 15 minutos                                           | Header `set-auth-token` da resposta do login, vale os mesmos 7 dias                            |
+
+- **Na web, o front-end não mexe em token.** O navegador guarda os cookies e os envia sozinho. Eles são `HttpOnly` (o JavaScript da página não os lê), `SameSite=Lax` e, quando a `BETTER_AUTH_URL` é `https`, `Secure` e com o prefixo `__Secure-` no nome. Quando o JWT vence, o `AuthGuard` lê a sessão pelo refresh token e grava outro JWT no cookie da própria resposta, que sai com `Cache-Control: no-store` para nenhum cache guardar o cookie de alguém. O front-end precisa estar na mesma origem da API (em desenvolvimento, pelo proxy do servidor dele), porque a API não libera CORS. Pela mesma razão, um `POST`, `PATCH`, `PUT` ou `DELETE` que o navegador faz a partir de outra origem responde 403: é o [`app.enableCsrfProtection()`](https://docs.nestjs.com/security/csrf) do Nest, no `main.ts` e no `startApp` dos testes, que confere o `Sec-Fetch-Site` e o `Origin`. O app, o Postman e o `curl` não mandam esses headers e passam.
+- **No app, os tokens vão no header `Authorization`:**
+
+  ```ts
+  // Login. Guarde o refresh token no armazenamento seguro do aparelho (Keychain ou Keystore).
+  const login = await fetch(`${API}/api/auth/sign-in/email`, {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  const refreshToken = login.headers.get('set-auth-token');
+
+  // Troca o refresh token por um JWT. Repita quando uma rota responder 401.
+  const response = await fetch(`${API}/api/auth/token`, {
+    credentials: 'omit',
+    headers: { authorization: `Bearer ${refreshToken}` },
+  });
+  const { token } = await response.json();
+
+  // As rotas da API recebem o JWT.
+  await fetch(`${API}/work-orders`, {
+    credentials: 'omit',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  ```
+
+  O `credentials: 'omit'` é necessário porque o React Native guarda e reenvia cookies sozinho, mas não manda `Origin`, e o Better Auth responde 403 a um `POST` com cookie e sem `Origin`.
+
+- **O refresh token não muda a cada uso, e o uso não estende os 7 dias.** O prazo conta a partir do login. Quando acaba, a API responde 401 e a pessoa entra de novo, então um token copiado não vale para sempre. Antes disso, ele deixa de valer no `POST /api/auth/sign-out`, na troca de senha ou quando um gestor encerra a sessão ou bane o usuário.
+- **Encerrar a sessão não cancela o JWT que já saiu.** Ele vale até vencer, no máximo 5 minutos na web e 15 no app, porque a API não consulta o banco. O mesmo atraso vale para a troca de papel. As operações sensíveis não esperam: `/api/auth/admin/*`, `/api/auth/change-password` e `GET /api/auth/token` sempre conferem a sessão no banco.
+- **Onde está configurado** (`frameworks-drivers/better-auth/auth.ts`). As peças que ele usa ficam em `options/` (hooks, permissões, rotas desligadas, IP do cliente), e as ligações das nossas portas com o Better Auth, em `adapters/`:
+  - `session.cookieCache` com `strategy: 'jwt'` grava o JWT da web no cookie, assinado com o `BETTER_AUTH_SECRET`.
+  - [`session.disableSessionRefresh: true`](https://www.better-auth.com/docs/concepts/session-management#disable-session-refresh) conta os 7 dias a partir do login. No padrão do Better Auth, a contagem recomeça quando a sessão é usada depois de 1 dia, e um token copiado valeria enquanto alguém o usasse.
+  - O plugin [`jwt`](https://www.better-auth.com/docs/plugins/jwt) emite o JWT do app, só com o id e o papel, porque qualquer um que tenha um JWT consegue ler o conteúdo dele. O par de chaves fica em `auth.jwks`, com a chave privada cifrada pelo `BETTER_AUTH_SECRET`. O `BetterAuthAccessTokenVerifierAdapter` confere a assinatura com o [`jose`](https://github.com/panva/jose) e guarda as chaves públicas em memória. Ele volta ao banco a cada 10 minutos, ou antes, se aparecer uma chave que ele não conhece, mas nunca duas vezes em 30 segundos: assim ninguém força consultas ao banco com tokens falsos.
+  - O plugin [`bearer`](https://www.better-auth.com/docs/plugins/bearer) aceita o refresh token no header. Com `requireSignature: true`, o token gravado no banco não serve sozinho: falta a assinatura, que só quem fez login recebe.
+  - `advanced.database.generateId: 'uuid'` faz o Better Auth criar os ids como [`uuid`](https://www.better-auth.com/docs/concepts/database#uuids). Assim outro módulo guarda o id do usuário numa coluna `uuid`. O padrão dele é um texto de 32 letras e números. Nas rotas do gestor, o `hooks.before` recusa com 400 `VALIDATION_ERROR` um id que não é `uuid`: o Better Auth não confere o formato, e sem isso o Postgres recusaria e a rota responderia 500.
+  - O `hooks.before` (`options/hooks.ts`) faz o `GET /api/auth/token` conferir a sessão no banco. Sem ele, os cookies de uma sessão já encerrada ainda conseguiriam um JWT novo de 15 minutos.
 
 **Regras.**
 
-- **Toda rota exige sessão.** Dois guards globais (`APP_GUARD`), cada um com uma responsabilidade, registrados nessa ordem no `authenticate.module.ts`: o `AuthGuard` (`src/shared/interface-adapters/auth/auth.guard.ts`) autentica, lê a sessão, põe o usuário na requisição e responde 401 sem sessão; o `PermissionsGuard` (`permissions.guard.ts`) autoriza, confere o `@RequirePermissions` da rota e responde 403. A ordem importa: o `PermissionsGuard` usa o usuário que o `AuthGuard` deixou na requisição. O guard global da `@thallesp/nestjs-better-auth` fica desligado (`disableGlobalAuthGuard`). Os controllers usam só os decorators de `src/shared/interface-adapters/auth/`, nunca os da lib:
-  - `@Public()`: rota aberta. Se houver sessão, o usuário ainda chega no `@CurrentUser()`.
+- **Toda rota exige login.** Dois guards globais (`APP_GUARD`), cada um com uma responsabilidade, registrados nessa ordem no `authenticate.module.ts`: o `AuthGuard` (`src/shared/interface-adapters/auth/auth.guard.ts`) autentica pelo JWT do header `Authorization` ou, sem ele, pelos cookies, põe o usuário na requisição e responde 401 a quem não tem um token válido; o `PermissionsGuard` (`permissions.guard.ts`) autoriza, confere o `@RequirePermissions` da rota e responde 403. A ordem importa: o `PermissionsGuard` usa o usuário que o `AuthGuard` deixou na requisição. O guard global da `@thallesp/nestjs-better-auth` fica desligado (`disableGlobalAuthGuard`). Os controllers usam só os decorators de `src/shared/interface-adapters/auth/`, nunca os da lib:
+  - `@Public()`: rota aberta. O `AuthGuard` nem lê o token, então o `@CurrentUser()` vem vazio mesmo para quem está logado.
   - `@RequirePermissions({ supply: ['create'] })`, no método ou na classe (o do método vale no lugar do da classe): a rota diz a ação que exige, e quem não tem a permissão recebe 403. Os recursos e as ações vêm de `PERMISSIONS` (`src/shared/application/auth/permissions.ts`), então uma ação que não existe quebra o `pnpm typecheck`. Sem `@RequirePermissions`, qualquer usuário logado passa, inclusive o cliente: toda rota de funcionário precisa dele (RF21).
-  - `@CurrentUser() user: AuthenticatedUser`: o usuário logado (`id`, `name`, `email`, `role`).
-- **Better Auth só em `frameworks-drivers`.** O guard lê a sessão pela porta `SessionReader` (`src/shared/application/auth/session-reader.interface.ts`) e confere a permissão pela porta `PermissionChecker` (`permission-checker.interface.ts`, que pergunta ao Better Auth com `auth.api.userHasPermission`), e o `SetPasswordUseCase` define a senha pela porta `PasswordSetter`. O `SessionReader` e o `PasswordSetter` recebem os headers da requisição, porque o Better Auth identifica o usuário pelo cookie da sessão. Quem conhece o Better Auth são os adapters em `src/modules/authenticate/frameworks-drivers/better-auth/` (`BetterAuthSessionReaderAdapter`, `BetterAuthPermissionCheckerAdapter`, `BetterAuthPasswordSetterAdapter`, `BetterAuthPasswordChangerAdapter`), ligados às portas no `authenticate.module.ts`. Os adapters usam só a API pública da biblioteca (`auth.api.*`), nunca o contexto interno (`auth.$context`, `internalAdapter`), que não faz parte do contrato e muda entre versões. Trocar de biblioteca é escrever outros adapters, sem mexer em controller nem em caso de uso.
-- **Códigos de erro do Better Auth ficam num arquivo só.** `src/modules/authenticate/frameworks-drivers/better-auth/better-auth-error-codes.ts` exporta `BETTER_AUTH_ERROR_CODES`, separado por categoria (hoje só `password`). Os códigos da biblioteca são checados contra o tipo `auth.$ERROR_CODES` (`satisfies`), então um código que deixar de existir numa versão nova quebra o `pnpm typecheck`. Código de produção não compara string de erro solta; os testes mantêm o texto literal de propósito, porque ele é o contrato da API.
-- **Trocar a senha.** O `PATCH /account/password` chama o `ChangePasswordUseCase`, que usa a porta `PasswordChanger`. O `BetterAuthPasswordChangerAdapter` chama o `auth.api.changePassword` sempre com `revokeOtherSessions: true`: toda troca de senha encerra todas as sessões do usuário, inclusive a atual, e o Better Auth cria uma sessão nova. Como a chamada é feita pelo servidor, o cookie dessa sessão sai na resposta interna do Better Auth; o adapter pede esses headers (`returnHeaders: true`) e devolve os `Set-Cookie` ao caso de uso, e o controller os repassa na resposta, para quem trocou a senha continuar logado. A rota pública do Better Auth (`/api/auth/change-password`) fica desligada em `disabledPaths`, porque ela deixaria trocar a senha sem encerrar as sessões; o `auth.api.changePassword` continua funcionando, porque o `disabledPaths` só barra a chamada HTTP. O adapter troca `INVALID_PASSWORD` por `InvalidCurrentPasswordError` e `CREDENTIAL_ACCOUNT_NOT_FOUND` por `PasswordNotSetError` (os dois respondem 400).
-- **Definir a senha.** O `AccountController` repassa os headers (`@Headers()`) e a senha ao `SetPasswordUseCase`. O `BetterAuthPasswordSetterAdapter` chama o `auth.api.setPassword`, a forma que a documentação do Better Auth indica, que exige a sessão nos headers e recusa quem já tem senha. O adapter troca esse erro pelo `PasswordAlreadySetError`, e o `DomainErrorFilter` responde 400. O tamanho da senha (8 a 128) é validado no `SetPasswordDto` e de novo pelo Better Auth.
-- **Papéis e permissões.** O plugin `admin` do Better Auth guarda o papel na coluna `users.role` (é o grupo de acesso do modelo do banco, sem tabela própria): `customer` (padrão de quem é criado sem papel), `attendant`, `mechanic` e `manager`, os perfis da Linguagem Ubíqua no Confluence (Atendente, Mecânico e Gestor). Os nomes ficam em `src/shared/application/auth/roles.ts` (`ROLES`), e os recursos da oficina com as ações de cada um em `src/shared/application/auth/permissions.ts` (`PERMISSIONS`), para qualquer módulo usar sem importar o `authenticate`. Quem pode o quê fica em `src/modules/authenticate/frameworks-drivers/better-auth/permissions.ts`: o `ac` junta as ações do plugin admin (`defaultStatements.user` e `.session`, as constantes oficiais) e as da oficina, e o objeto `roles` tem um `ac.newRole` por papel (`satisfies Record<Role, …>`, então um papel sem permissões quebra o `pnpm typecheck`). Tudo é escrito chave por chave, sem spread. Cada papel tem só o que os RFs dão a ele: o atendente cadastra cliente e veículo, abre, cancela e entrega a OS e reenvia o orçamento; o mecânico diagnostica, monta e envia o orçamento e finaliza; o cliente lê a OS e aprova ou reprova o orçamento; o gestor cuida de estoque, peças, catálogo de serviços e relatórios, lê as OS e administra usuários (`adminAc.statements`, e é o `adminRoles` do plugin). O gestor não herda o que o atendente faz. Usuários sem papel (criados antes do plugin) contam como `customer`.
+  - `@CurrentUser() user: AuthenticatedUser`: o usuário logado (`id` e `role`). Para mostrar nome e e-mail, o front-end usa o `GET /api/auth/get-session`.
+- **Better Auth só em `frameworks-drivers`.** Os guards usam três portas de `src/shared/application/auth/`: `AccessTokenVerifier` (confere o JWT do header), `SessionReader` (lê os cookies do navegador) e `PermissionChecker` (pergunta ao Better Auth com `auth.api.userHasPermission`). Quem conhece o Better Auth são os adapters em `src/modules/authenticate/frameworks-drivers/better-auth/adapters/` (`BetterAuthAccessTokenVerifierAdapter`, `BetterAuthSessionReaderAdapter`, `BetterAuthPermissionCheckerAdapter`), ligados às portas no `authenticate.module.ts`. Os adapters usam só a API pública da biblioteca (`auth.api.*`), nunca o contexto interno (`auth.$context`, `internalAdapter`), que não faz parte do contrato e muda entre versões. Só o `hooks.ts` usa o `ctx.context.internalAdapter`, que a [documentação dos hooks](https://www.better-auth.com/docs/concepts/hooks#internal-adapter) oferece para isso. Trocar de biblioteca é escrever outros adapters, sem mexer em controller nem em caso de uso.
+- **Códigos de erro do Better Auth.** O código de produção usa os da biblioteca (`BASE_ERROR_CODES`), nunca um texto solto. Os testes mantêm o texto literal de propósito, porque ele é o contrato da API.
+- **Trocar a senha.** É a rota do próprio Better Auth, `POST /api/auth/change-password`. O `hooks.before` (`hooks.ts`) põe sempre `revokeOtherSessions: true` no pedido, ainda que o cliente mande `false`: toda troca de senha encerra todas as sessões do usuário, inclusive a atual, e o Better Auth cria uma sessão nova. Os tokens dela vêm na resposta (`Set-Cookie` para a web, `set-auth-token` para o app), para quem trocou a senha continuar logado. Os erros vêm no formato do Better Auth, com 400: `INVALID_PASSWORD` se a senha atual está errada, `CREDENTIAL_ACCOUNT_NOT_FOUND` para quem ainda não tem senha, `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_LONG` e `PASSWORD_COMPROMISED`, para uma senha que já vazou.
+- **Primeira senha.** Quem foi cadastrado sem senha cria a dele do mesmo jeito de quem esqueceu: pede o código em `POST /api/auth/email-otp/request-password-reset` e grava a senha em `/api/auth/email-otp/reset-password`. É o caminho que a [documentação do Better Auth](https://www.better-auth.com/docs/concepts/users-accounts#set-password) recomenda. Como o código vai para o e-mail, quem roubar o cookie de alguém não consegue criar uma senha para essa conta.
+- **Redefinir a senha encerra as sessões.** Vale para o código por e-mail (`revokeSessionsOnPasswordReset`) e para o gestor que troca a senha de alguém (`/admin/set-user-password`, pelo `hooks.after`). Um JWT já emitido ainda vale até vencer: 5 minutos na web, 15 no app.
+- **Login recente para alterar usuários.** As rotas do gestor que alteram usuários (criar, trocar papel, dados ou senha, banir, desbanir, remover e entrar como outro usuário) só funcionam nos primeiros 15 minutos depois do login. Passado esse prazo, elas respondem 403 com o código `SESSION_NOT_FRESH`: o front-end mostra a tela de login, o gestor entra de novo e repete a operação. Sem essa regra, quem roubasse o cookie de um gestor criaria outro gestor para si e continuaria com acesso depois de a sessão roubada ser encerrada.
+  - Consultar usuários, encerrar sessões e sair da conta de outro usuário não têm prazo.
+  - É a [sessão recente](https://www.better-auth.com/docs/concepts/session-management#session-freshness) do Better Auth, com o prazo em `session.freshAge` (`auth.ts`). Ele não a exige nas rotas do gestor, então quem exige é o `hooks.before`. Uma rota `/admin/*` nova já nasce com o prazo; para liberá-la, acrescente-a a `MANAGER_PATHS_WITHOUT_FRESH_SESSION`, no `hooks.ts`.
+  - A regra não vale para as chamadas que o próprio servidor faz com `auth.api`, como a do `pnpm auth:create-manager`, porque nelas não há sessão.
+- **Senha que já vazou.** O plugin [Have I Been Pwned](https://www.better-auth.com/docs/plugins/have-i-been-pwned) do Better Auth (`leakedPasswordCheck()`, em `auth.ts`) recusa, com 400 `PASSWORD_COMPROMISED`, uma senha que está na lista pública de senhas vazadas, como `12345678`. Vale para toda senha nova: a redefinida pelo código, a trocada pelo próprio usuário, a que o gestor cria ou define e a do `pnpm auth:create-manager`.
+  - A senha não sai da API: o plugin envia só os 5 primeiros caracteres do hash SHA-1 dela.
+  - Precisa de internet. Se o serviço `api.pwnedpasswords.com` não responder, a rota responde 500 e a senha não é gravada. Entrar não depende dele.
+  - Com `NODE_ENV=test` ele fica desligado, para os testes não dependerem da internet.
+  - No `/admin/create-user` o Better Auth não confere o mínimo de 8 caracteres. As senhas curtas comuns, como `123`, estão na lista; uma curta que nunca vazou é aceita ali.
+- **Tudo ou nada.** O `prismaAdapter` usa `transaction: true`: se uma etapa da troca de senha, da redefinição ou da criação de usuário falhar, nenhuma é gravada.
+- **Papéis e permissões.** O plugin `admin` do Better Auth guarda o papel na coluna `users.role` (é o grupo de acesso do modelo do banco, sem tabela própria): `customer` (padrão de quem é criado sem papel), `attendant`, `mechanic` e `manager`, os perfis da Linguagem Ubíqua no Confluence (Atendente, Mecânico e Gestor). Os nomes ficam em `src/shared/application/auth/roles.ts` (`ROLES`), e os recursos da oficina com as ações de cada um em `src/shared/application/auth/permissions.ts` (`PERMISSIONS`), para qualquer módulo usar sem importar o `authenticate`. Quem pode o quê fica em `src/modules/authenticate/frameworks-drivers/better-auth/options/permissions.ts`: o `ac` junta as ações do plugin admin (`defaultStatements.user` e `.session`, as constantes oficiais) e as da oficina, e o objeto `roles` tem um `ac.newRole` por papel (`satisfies Record<Role, …>`, então um papel sem permissões quebra o `pnpm typecheck`). Tudo é escrito chave por chave, sem spread. Cada papel tem só o que os RFs dão a ele: o atendente cadastra cliente e veículo, abre, cancela e entrega a OS e reenvia o orçamento; o mecânico diagnostica, monta e envia o orçamento e finaliza; o cliente lê a OS e aprova ou reprova o orçamento; o gestor cuida de estoque, peças, catálogo de serviços e relatórios, lê as OS e administra usuários (`adminAc.statements`, e é o `adminRoles` do plugin). O gestor não herda o que o atendente faz. Usuários sem papel (criados antes do plugin) contam como `customer`. Mande sempre um papel só: o Better Auth aceita uma lista, mas as rotas da oficina tratariam esse usuário como `customer`.
 - **Funcionário também entra pelo código.** Cliente e funcionário seguem as mesmas regras: entram pelo código ou com senha, e redefinem a senha pelo código. Em troca, a conta de um funcionário fica tão protegida quanto a caixa de e-mail dele, inclusive a do gestor, que administra usuários.
-- **Primeiro gestor.** Crie com `pnpm auth:create-manager --name "Nome" --email gestor@oficina.com --password "senha-forte"` (ou `mise run auth:create-manager -- --name ...`, com os mesmos argumentos depois do `--`) (precisa do banco migrado). O script (`scripts/seed/create-manager.ts`) roda direto do TypeScript com o [`tsx`](https://tsx.is), sem build. Um script que sobe a aplicação usa `node --import tsx/esm`, e não o comando `tsx`, que carrega uma segunda cópia do `@nestjs/core` para os pacotes CommonJS e impede o Nest de montar o `ThrottlerGuard`. O `create-manager` sobe a aplicação sem servidor HTTP e chama o `createUser` do Better Auth, com o mesmo hash Argon2 da API. Scripts de terminal ficam em `scripts/`, fora do `src/`: não entram no build da aplicação nem na cobertura. Os próximos funcionários são criados por esse gestor.
+- **Primeiro gestor.** Crie com `pnpm auth:create-manager --name "Nome" --email gestor@oficina.com --password "uma-senha-so-sua"` (ou `mise run auth:create-manager -- --name ...`, com os mesmos argumentos depois do `--`) (precisa do banco migrado). O script (`scripts/seed/create-manager.ts`) roda direto do TypeScript com o [`tsx`](https://tsx.is), sem build. Um script que sobe a aplicação usa `node --import tsx/esm`, e não o comando `tsx`: se algum pacote do Nest ainda for CommonJS, o comando carrega para ele uma segunda cópia do `@nestjs/core`, e a aplicação não sobe. O `create-manager` sobe a aplicação sem servidor HTTP e chama o `createUser` do Better Auth, com o mesmo hash Argon2 da API. O gestor já nasce com o e-mail verificado (`data: { emailVerified: true }`), porque o Better Auth apaga a senha de uma conta com o e-mail não verificado no primeiro login pelo código. Para os outros usuários essa proteção fica ligada de propósito: a senha que o gestor dá, ao criar ou depois, só vale até o primeiro login pelo código. O caminho é criar sem senha: a pessoa cria a dela com o código do e-mail, e essa não é apagada. Scripts de terminal ficam em `scripts/`, fora do `src/`: não entram no build da aplicação nem na cobertura. Os próximos funcionários são criados por esse gestor.
 - **Ninguém se cadastra sozinho** (ADR 005). Ficam desligados o cadastro com senha (`emailAndPassword.disableSignUp`) e o cadastro pelo código (`emailOTP.disableSignUp`). O acesso do cliente vai ser criado pelo `authenticate` quando o Customers publicar `CustomerRegistered`; até esse consumidor existir, um gestor cria o cliente pelo `/api/auth/admin/create-user`, com `role: "customer"` e sem senha. Um e-mail sem cadastro que pede o código recebe a mesma resposta 200 de um e-mail cadastrado, mas nenhum código é gerado e nenhum e-mail sai: a rota não revela quem tem conta nem serve para mandar e-mail a qualquer endereço. O e-mail é verificado no primeiro login pelo código.
-- **Código:** 6 dígitos, vale 5 minutos, aceita 3 tentativas e é gravado com hash. O envio passa pela porta `EMAIL_SENDER`, implementada pelo `NodemailerEmailSenderAdapter`, que envia por SMTP com o [Nodemailer](https://nodemailer.com) e o remetente `EMAIL_FROM`, inclusive em desenvolvimento. Hoje o SMTP é o do Gmail, com a senha de app da conta da oficina. O Gmail usa a conta autenticada como remetente, por isso o `EMAIL_FROM` é o mesmo endereço do `SMTP_USER`. Trocar de provedor (SES, Resend, Brevo) é só mudar as variáveis `SMTP_*`.
+- **Código:** 6 dígitos, vale 5 minutos, aceita 3 tentativas e é gravado com hash. O envio passa pela porta `EMAIL_SENDER`, implementada pelo `NodemailerEmailSenderAdapter`, que envia por SMTP com o [Nodemailer](https://nodemailer.com) e o remetente `EMAIL_FROM`, inclusive em desenvolvimento. O envio exige TLS (`requireTLS`): se o servidor não oferecer, o e-mail não sai, e nem a senha do SMTP nem o código passam em texto puro. Hoje o SMTP é o do Gmail, com a senha de app da conta da oficina. O Gmail usa a conta autenticada como remetente, por isso o `EMAIL_FROM` é o mesmo endereço do `SMTP_USER`. Trocar de provedor (SES, Resend, Brevo) é só mudar as variáveis `SMTP_*`.
 - **Senha:** de 8 a 128 caracteres, com hash Argon2id (64 MiB, 3 passes, paralelismo 4) e o `PASSWORD_PEPPER` como segredo do Argon2. O pepper fica fora do banco: um vazamento só do banco não permite quebrar as senhas. **Trocar ou perder o pepper invalida todas as senhas**, e os usuários precisam redefinir pelo código.
-- **Rate limit.** Ligado em `development` e `production`, desligado em `test`. Há dois limites, porque chamadas feitas pelo servidor com `auth.api` não passam pelo do Better Auth:
-  - **Rotas do Better Auth** (`/api/auth/*`), com os padrões dele: login (`/sign-in/*`) com 3 tentativas a cada 10 s, as rotas de código por e-mail com 3 a cada 60 s, o resto com 100 a cada 10 s. Ao passar do limite, a resposta é 429 com o header `X-Retry-After` (segundos).
-  - **Rotas `/account/password`**, que chamam o `auth.api` por dentro: o [`@nestjs/throttler`](https://github.com/nestjs/throttler), com 3 tentativas a cada 10 s **por usuário** e por rota (`accountThrottlerOptions`, em `frameworks-drivers/throttler/`, e `@UseGuards(ThrottlerGuard)` no `AccountController`). Sem ele, quem pegasse uma sessão aberta poderia testar a senha atual sem limite. Conta pelo usuário, e não pelo IP, porque a rota exige sessão: trocar de IP não burla o limite, e clientes atrás do mesmo IP (Wi-Fi da oficina, CGNAT da operadora) não dividem o contador. Ao passar do limite, a resposta é 429 com o header `Retry-After`. A requisição sem sessão recebe 401 antes e não conta.
-
-  Os dois guardam os contadores em memória: zeram ao reiniciar e não são divididos entre instâncias. Com mais de uma instância, troque para `storage: 'database'` ou `'secondary-storage'` no Better Auth e para um storage do Redis no throttler.
+- **Rate limit.** É o do Better Auth, por IP e com os padrões dele: login (`/sign-in/*`) e troca de senha (`/change-password`) com 3 tentativas a cada 10 s, as rotas de código por e-mail com 3 a cada 60 s, o resto com 100 a cada 10 s. Ao passar do limite, a resposta é 429 com o header `X-Retry-After` (segundos). Fica ligado em `development` e `production`, e desligado em `test`.
+  - Só as rotas `/api/auth/*` têm limite. As dos nossos controllers e as chamadas que o servidor faz com `auth.api` não passam por ele.
+  - Os contadores ficam em memória: zeram ao reiniciar e não são divididos entre instâncias. Com mais de uma instância, troque para `storage: 'database'` ou `'secondary-storage'`.
 
 - **IP do cliente.** O IP é calculado num lugar só, o `req.ip` do Express, e vale para o rate limit do Better Auth e para o IP gravado na sessão:
-  - O `clientIpMiddleware` grava o `req.ip` no header `x-client-ip`, por cima do que o cliente mandar, e o Better Auth lê só esse header (`ipAddressHeaders`). É o padrão que a [documentação do Better Auth](https://www.better-auth.com/docs/concepts/rate-limit#connecting-ip-address) indica quando o próprio servidor define o IP.
+  - O `clientIpMiddleware` grava o `req.ip` no header `x-client-ip`, por cima do que o cliente mandar, e o Better Auth lê só esse header (`ipAddressHeaders`). Ele roda nas rotas do Better Auth. Um controller nosso que crie sessão pelo `auth.api` também vai precisar dele (`consumer.apply(clientIpMiddleware)` no `authenticate.module.ts`). É o padrão que a [documentação do Better Auth](https://www.better-auth.com/docs/concepts/rate-limit#connecting-ip-address) indica quando o próprio servidor define o IP.
   - O `req.ip` segue o `trust proxy` do Express, que o `setupTrustProxy` (`src/configuration/trust-proxy.ts`) liga com a lista `TRUSTED_PROXIES`, no `main.ts` e no `startApp` dos testes.
   - **Sem `TRUSTED_PROXIES`** (local, sem proxy), nenhum proxy é confiável: o `req.ip` é o endereço da conexão, e o `X-Forwarded-For` é ignorado, porque qualquer cliente pode escrevê-lo.
   - **Com proxy no deploy** (load balancer, ingress, CDN), coloque em `TRUSTED_PROXIES` os IPs ou as faixas CIDR de **todos** os proxies do caminho, separados por vírgula. O Express lê o `X-Forwarded-For` da direita para a esquerda, pula os endereços da lista e usa o primeiro de fora, a mesma regra do `trustedProxies` do Better Auth. Um IP que o cliente inventa fica à esquerda e é ignorado. Se a conexão não vem de um proxy da lista, o `X-Forwarded-For` é ignorado inteiro, então chegar direto na aplicação não permite falsificar o IP.
@@ -287,7 +339,7 @@ As rotas `/api/auth/*` são do próprio Better Auth e aparecem no `/docs` com as
   - Foi escolhida a lista, e não o número de saltos (`trust proxy: 1`): com saltos, quem chegasse direto na aplicação, sem passar pelo proxy, escolheria o próprio IP. `true` nunca deve ser usado, porque faz o Express confiar no primeiro IP do header, que o cliente escreve.
 - **Body parser.** O `main.ts` cria a aplicação com `bodyParser: false`, porque o Better Auth lê o corpo bruto das rotas dele. A lib religa o parser de JSON e de formulário para as outras rotas. Os testes de integração também usam `createNestApplication({ bodyParser: false })` (no `startApp`).
 
-**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), as chamadas dele falham até o schema ter os campos que ele pede. O CLI oficial lista o que falta. Leve para `prisma/schema/auth.prisma`, com `@map` em snake_case e `@@schema("auth")`, e crie a migration:
+**Ao mudar a configuração do Better Auth** (plugin novo, campo novo no usuário), as chamadas dele falham até o schema ter os campos que ele pede. O CLI oficial lista o que falta. Leve para `prisma/schema/auth.prisma`, com `@map` em snake_case e `@@schema("auth")`, e crie a migration. Importe cada plugin do próprio caminho (`better-auth/plugins/jwt`), como a documentação recomenda: o `better-auth/plugins` carrega todos.
 
 ```bash
 pnpm dlx auth@<versão do better-auth> check --config <arquivo que exporta a instância>
@@ -302,8 +354,8 @@ pnpm db:migrate
 
 Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretamente. São duas peças, no mesmo desenho do lusiana-estoque, cada uma com **uma só** instância para a aplicação inteira, exportada pelo `SharedModule`:
 
-- o **Mediator** acorda: o caso de uso avisa que salvou algo, e o relay do outbox do próprio módulo acorda para entregar;
-- a **Queue** entrega: o relay publica a mensagem, e os módulos interessados a consomem.
+- o **Mediator** acorda: o caso de uso avisa que salvou algo, e o relay do outbox do próprio módulo acorda para entregar. Quem consome faz o mesmo com o inbox;
+- a **Queue** entrega: o relay publica a mensagem, e cada módulo interessado a grava no próprio inbox.
 
 | Arquivo                                                                                  | Papel                                                                                                                                   |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -318,23 +370,24 @@ Um módulo avisa os outros que algo aconteceu sem chamar nenhum deles diretament
 
 **Como cada uma se comporta:**
 
-| Método               | Comportamento                                                                                                                                                                              | Quem usa                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `mediator.notifyAll` | **Não espera** os handlers. Um handler que lança erro (ou cuja Promise rejeita) não derruba os outros nem quem notificou: o erro vai para o `ErrorReporter`, com o nome do evento          | O caso de uso, depois do `save`, só para acordar o relay do outbox       |
-| `queue.publish`      | **Espera** todos os consumidores da exchange. Se algum falhar, entrega aos outros mesmo assim e rejeita com `QueueDeliveryFailedError`. Cada um recebe uma **cópia congelada** da mensagem | Só o relay do outbox, que mantém a linha pendente quando a entrega falha |
-| `queue.consume`      | Inscreve um consumidor numa fila `<exchange>:<consumidor>`, por exemplo `work-orders.service-estimate-approved:stock`                                                                      | Os módulos que reagem ao evento                                          |
+| Método               | Comportamento                                                                                                                                                                              | Quem usa                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `mediator.notifyAll` | **Não espera** os handlers. Um handler que lança erro (ou cuja Promise rejeita) não derruba os outros nem quem notificou: o erro vai para o `ErrorReporter`, com o nome do evento          | O caso de uso, depois do `save`, só para acordar o relay do outbox; o consumidor, para acordar o processador do inbox |
+| `queue.publish`      | **Espera** todos os consumidores da exchange. Se algum falhar, entrega aos outros mesmo assim e rejeita com `QueueDeliveryFailedError`. Cada um recebe uma **cópia congelada** da mensagem | Só o relay do outbox, que mantém a linha pendente quando a entrega falha                                              |
+| `queue.consume`      | Inscreve um consumidor numa fila `<exchange>:<consumidor>`, por exemplo `work-orders.service-estimate-approved:stock`                                                                      | Os módulos que reagem ao evento                                                                                       |
 
 Nos dois, os handlers são chamados na ordem em que se inscreveram, e um evento sem nenhum inscrito não é erro.
 
-**Como usar.** Eventos entre módulos **sempre** passam pelo outbox do módulo que publica, como decidido no [C4 - Componentes](https://architeturefiap.atlassian.net/wiki/spaces/TC/pages/360449/C4+-+Componentes). O passo a passo completo está no guia [docs/comunicacao-entre-modulos.md](docs/comunicacao-entre-modulos.md): quando usar evento ou interface pública, como declarar o evento, gravar no outbox, o relay e o consumidor idempotente com a versão do agregado, os cenários de falha e os testes obrigatórios. Em resumo:
+**Como usar.** Eventos entre módulos **sempre** passam pelo outbox do módulo que publica, como decidido no [C4 - Componentes](https://architeturefiap.atlassian.net/wiki/spaces/TC/pages/360449/C4+-+Componentes). O passo a passo completo está no guia [docs/comunicacao-entre-modulos.md](docs/comunicacao-entre-modulos.md): quando usar evento ou interface pública, como declarar o evento, gravar no outbox, o relay, o inbox e o consumidor idempotente com a versão do agregado, os cenários de falha e os testes obrigatórios. Em resumo:
 
 1. Cada módulo declara os próprios eventos no `MediatorEvents` (o aviso) e no `QueueMessages` (a mensagem), na pasta `integration-events/`. O compilador passa a recusar nome de evento e conteúdo errados.
 2. O repositório grava o evento no outbox, na mesma transação da mudança. Depois do `save`, o caso de uso chama o `notifyAll` só para acordar o relay.
 3. O relay (acordado pelo Mediator ou pelo `@Interval`) lê o outbox, entrega com o `queue.publish` e só marca a linha como processada se todos os consumidores aceitarem.
-4. O consumidor é idempotente: ignora versão do agregado já aplicada e grava com update condicional.
+4. O consumidor só grava a mensagem no inbox do módulo dele, com o `eventId` como chave primária, e avisa pelo Mediator.
+5. O processador do inbox chama o caso de uso, que é idempotente: ignora versão do agregado já aplicada e grava com update condicional. Se falhar, só esse módulo tenta de novo.
 
 > [!IMPORTANT]
-> Hoje só o Mediator e a Queue existem. A tabela de outbox e o relay entram junto com o primeiro módulo que publicar um evento. Até lá, não publique na Queue direto de um caso de uso: ela entrega só na memória, e se a aplicação cair o evento some.
+> Hoje só o Mediator e a Queue existem. O outbox, o relay e o inbox entram junto com o primeiro módulo que publicar um evento. Até lá, não publique na Queue direto de um caso de uso: ela entrega só na memória, e se a aplicação cair o evento some.
 
 ### Testes
 
@@ -375,18 +428,20 @@ Outros comandos:
   `stopApp` fecha a aplicação e desfaz os stubs. Nunca importe o `main.ts`.
 
 - **`auth.ts`**:
-  - `postJson`, que manda o `Origin` como um navegador;
-  - `getWithCookie` e `cookieOf`;
+  - `postJson`, que manda o `Origin` e o `Sec-Fetch-Site` como um navegador (`BROWSER_HEADERS`);
+  - `getWithCookie`, `cookieOf` e `withoutJwt`, que tira o JWT dos cookies, como faz o navegador quando ele vence;
+  - `sendFromMobileApp`, que manda o token no header `Authorization`, sem cookies, como o React Native;
+  - `refreshTokenOf` e `accessTokenFor`, que pegam os dois tokens de um app;
   - `lastOtpSentTo`, que lê o código no e-mail capturado pelo fake;
   - `signInWithOtp`, para obter a sessão de um cliente;
-  - `seedUser`, que cria um usuário de qualquer papel pela API do Better Auth, como o comando `auth:create-manager`; sem senha, ele entra pelo código.
+  - `seedUser`, que cria um usuário de qualquer papel pela API do Better Auth, com o e-mail ainda não verificado; sem senha, ele entra pelo código.
 - **`prisma.ts`**: `truncateAll` limpa `auth.users` e `auth.verifications`, e o `CASCADE` alcança sessões e contas. Cada spec chama no `beforeEach`.
 - **Um arquivo por vez** (`fileParallelism: false`): os specs dividem o mesmo banco, e o `TRUNCATE` de um apagaria os dados do outro.
 
 **Regras dos testes:**
 
 - **Local.**
-  - `unit/` e `integration/` espelham o `src/`: o teste de `src/configuration/env.ts` fica em `src/__test__/unit/configuration/env.spec.ts`. O teste de um script de `scripts/` fica em `src/__test__/integration/scripts/` e roda o comando de verdade.
+  - `unit/` e `integration/` espelham o `src/`: o teste de `src/configuration/env.ts` fica em `src/__test__/unit/configuration/env.spec.ts`.
   - Fakes ficam em `src/__test__/fakes/`, e builders em `src/__test__/utils/`, nas mesmas subpastas (`shared/` ou `modules/<módulo>/`). Exemplos: `makeAuthenticatedUser`, e `makeBetterAuth`/`makeBetterAuthOptionsFactory`, que montam o Better Auth real com fakes e um `PrismaService` que nunca conecta, para os unitários do módulo `authenticate`.
   - Os helpers são importados por caminho relativo. O alias `@/` aponta para `src/` (definido no `paths` do `tsconfig.json`) e funciona nos testes, no `tsc` e no build.
   - Nada de `src/__test__/` entra no build (o `tsconfig.build.json` exclui a pasta) nem na cobertura.
@@ -421,6 +476,11 @@ Outros comandos:
   - Leia o estado pelo `testApp.orm` (`all`, `firstOrThrow`), nunca pelo SQL enviado.
   - Um spec HTTP é um smoke test: um caminho feliz e uma requisição por tipo de erro. A validação campo a campo fica fora dele.
 - Antes de aceitar um teste verde, pergunte qual implementação errada ele rejeitaria. Se a resposta for "nenhuma", o teste está vazio.
+- **O que não testar:**
+  - arquivo gerado (o contrato do Prisma, as migrations);
+  - opção de configuração que o teste só repetiria, como `basePath: '/api/auth'`: a integração prova o efeito dela;
+  - comportamento da biblioteca, e não do nosso código;
+  - o que outro teste já pega. Na dúvida, tire o teste, quebre o código e veja se outro falha.
 - **Cobertura mínima de 90%** em linhas, funções, branches e statements, somando os dois projetos. Não contam:
   - os próprios testes;
   - `*.module.ts`, `*.interface.ts` e `index.ts`;
@@ -428,15 +488,16 @@ Outros comandos:
 
 Testes de integração que existem hoje:
 
-| Arquivo                                                                                                   | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/__test__/integration/configuration/swagger.spec.ts`                                                  | A aplicação sobe com a configuração real e serve o Swagger (`/docs` e `/docs-json`); o 401 com o `HttpErrorResponseDto` em todas as rotas dos controllers; a lista exata das rotas documentadas (as do Nest e só as do Better Auth que o projeto usa, em `/api/auth/*`), com as tags `better-auth` e sem `bearerAuth`; a `/api/auth/reference` responde 404                                                                                     |
-| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/auth.spec.ts`               | O código por e-mail guardado só como hash; o e-mail sem cadastro recebe 200 sem código, sem e-mail e sem usuário criado; cliente, atendente, mecânico e gestor cadastrados entram pelo código (e-mail verificado e sessão) e recebem o código de redefinição de senha; o login do funcionário com senha; as rotas desligadas (`/change-password`, `/change-email`, `/email-otp/change-email`, `/update-user`) respondem 404 sem mudar o usuário |
-| `src/__test__/integration/configuration/trust-proxy.spec.ts`                                              | Com `TRUSTED_PROXIES`, a sessão grava o IP do cliente que veio no `X-Forwarded-For`: o endereço mais à direita, ignorando o inventado à esquerda, e pulando os proxies confiáveis da cadeia                                                                                                                                                                                                                                                     |
-| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/auth-rate-limit.spec.ts`    | O quarto login em 10 segundos responde 429, mesmo trocando o `X-Forwarded-For` (sem `TRUSTED_PROXIES`, o header é ignorado)                                                                                                                                                                                                                                                                                                                     |
-| `src/__test__/integration/modules/authenticate/interface-adapters/controllers/account-rate-limit.spec.ts` | A quarta troca de senha do mesmo usuário em 10 segundos responde 429, mesmo vindo de um IP novo a cada vez; as tentativas de outro usuário atrás do mesmo IP não contam                                                                                                                                                                                                                                                                         |
-| `src/__test__/integration/shared/interface-adapters/auth/guards.spec.ts`                                  | Os dois guards globais, na ordem certa, com um controller só do teste (`startApp({}, [controller])`): rota com `@RequirePermissions` responde 401 sem sessão, 403 para o mecânico e 200 para o gestor                                                                                                                                                                                                                                           |
-| `src/__test__/integration/modules/authenticate/interface-adapters/controllers/account.controller.spec.ts` | `POST /account/password` sem sessão responde 401, a senha definida passa a valer no login e a segunda tentativa responde 400 `PASSWORD_ALREADY_SET`; o 400 documentado com os dois formatos de erro (`oneOf`); `PATCH /account/password`: 401 sem sessão, a troca que encerra todas as sessões e devolve um cookie novo que funciona, o 400 `INVALID_CURRENT_PASSWORD` sem mudar nada e o 400 `PASSWORD_NOT_SET` para quem não tem senha        |
+| Arquivo                                                                                                | O que garante                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/auth.spec.ts`            | O código por e-mail guardado só como hash; o e-mail sem cadastro recebe 200 sem código, sem e-mail e sem usuário criado; quem tem cadastro entra pelo código, com o e-mail verificado; redefinir a senha pelo código encerra as sessões abertas; a rota desligada `/update-user` responde 404 sem mudar o usuário                                                                                                                                                    |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/hooks.spec.ts`           | As rotas do gestor: 400 para um id que não é `uuid`; a senha que o gestor define encerra as sessões daquele usuário, e só as dele; quem não é gestor recebe 403 e não encerra a sessão de ninguém; 15 minutos depois do login, as rotas que alteram usuários respondem 403 `SESSION_NOT_FRESH` sem mudar nada, na web e no app, até o gestor entrar de novo; consultar e encerrar sessões continua funcionando                                                       |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/browser-cookies.spec.ts` | Os cookies da aplicação web: o JWT vale sem consultar o banco; quando vence, é renovado pelo refresh token, já com o papel atual; o uso não estende os 7 dias; a sessão encerrada não consegue outro JWT                                                                                                                                                                                                                                                             |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/access-token.spec.ts`    | Os tokens de um app: o refresh token do login vira um JWT de 15 minutos, só com o id e o papel; nada além do refresh token assinado consegue um JWT                                                                                                                                                                                                                                                                                                                  |
+| `src/__test__/integration/configuration/trust-proxy.spec.ts`                                           | Com `TRUSTED_PROXIES`, a sessão grava o IP do cliente que o proxy confiável informou no `X-Forwarded-For`, e não o que o cliente inventou                                                                                                                                                                                                                                                                                                                            |
+| `src/__test__/integration/modules/authenticate/frameworks-drivers/better-auth/auth-rate-limit.spec.ts` | O quarto login em 10 segundos responde 429, mesmo trocando o `X-Forwarded-For` (sem `TRUSTED_PROXIES`, o header é ignorado)                                                                                                                                                                                                                                                                                                                                          |
+| `src/__test__/integration/shared/interface-adapters/auth/guards.spec.ts`                               | Os guards globais, na ordem certa, com um controller só do teste (`startApp({}, [controller])`): a rota com `@RequirePermissions` responde 401 sem token, com o JWT vencido ou com o refresh token no lugar do JWT; 403 para o mecânico e 200 para o gestor, tanto pelos cookies da web quanto pelo JWT do app.                                                                                                                                                      |
+| `src/__test__/integration/shared/interface-adapters/http/domain-error.filter.spec.ts`                  | Um erro de domínio de qualquer rota vira o status, o `code` e a mensagem certos, pelo filtro global do `app.module.ts`                                                                                                                                                                                                                                                                                                                                               |
 
 Exemplo de teste unitário, em `src/__test__/unit/configuration/configuration-env.spec.ts`:
 
@@ -475,10 +536,10 @@ pnpm test:mutation:report    # abre o relatório no navegador (ou: mise run test
 ```
 
 - **Só os testes unitários.** O runner do Vitest não escolhe projeto, então o Stryker usa o `vitest.mutation.config.ts`, que reaproveita o `vitest.config.ts` mantendo só o projeto `unit`. Sem Docker e em cerca de um minuto.
-- **O que é mutado** fica em `mutate`, no `stryker.config.mjs`. Ficam de fora os testes, o contrato gerado pelo Prisma, os `*.module.ts`, os `*.interface.ts`, o `main.ts` e o que só a integração exercita: `swagger.ts`, `config-module-options.ts` e os `controllers/docs/` (metadados do Swagger, verificados pelo `swagger.spec.ts`).
+- **O que é mutado** fica em `mutate`, no `stryker.config.mjs`. Ficam de fora os testes, o contrato gerado pelo Prisma, os `*.module.ts`, os `*.interface.ts`, o `main.ts`, o que é só documentação (`swagger.ts` e os `controllers/docs/`) e o que só a integração confere: `trust-proxy.ts`, `config-module-options.ts` e as opções do Better Auth (`auth.ts` e `disabled-paths.ts`).
 - **Relatório** em `reports/mutation/index.html`, aberto pelo `pnpm test:mutation:report` (`scripts/reports/open-mutation-report.ts`, que usa o `open` no macOS, o `explorer.exe` no WSL, o `start` no Windows e o `xdg-open` no Linux). Ele mostra cada mutante na linha do código; os vermelhos sobreviveram, e clicar num deles mostra a alteração e os testes que rodaram.
-- **Incremental.** O resultado fica em `reports/mutation/stryker-incremental.json`, e a próxima execução só testa de novo o que mudou. Depois de criar um spec novo, mexer no `mutate` ou na configuração do Vitest, rode com `--force`: o incremental não sabe que um spec novo cobre mutantes que antes sobreviveram e mantém o resultado antigo.
-- **Nota mínima** (`thresholds`): o comando falha abaixo de 90% (`break`). De 95% para cima a nota aparece em verde, entre 90% e 95% em amarelo. Hoje está em 98%: os mutantes que sobram são equivalentes ou de código que só a integração confere (a lista de rotas desligadas do Better Auth). A mutação não roda no `validate` nem no pre-commit.
+- **Incremental.** O resultado fica em `reports/mutation/stryker-incremental.json`, e a próxima execução só testa de novo o que mudou. Depois de criar ou apagar um spec, ou de mexer na configuração do Vitest, rode com `--force`: o incremental reaproveita o resultado antigo e mostra uma nota que não é a atual. Depois de tirar um arquivo do `mutate`, apague esse JSON antes de rodar: nem o `--force` tira do relatório o resultado antigo do arquivo.
+- **Nota mínima** (`thresholds`): o comando falha abaixo de 90% (`break`). De 95% para cima a nota aparece em verde, entre 90% e 95% em amarelo. Em 30/12/2026 estava em 94,9%: os mutantes que sobram são equivalentes, textos de erro ou linhas que só a integração confere (a regra do login recente no `hooks.ts`, o `PrismaService`, o `@CurrentUser`). A mutação não roda no `validate` nem no pre-commit.
 - **Mutante sobrevivente nem sempre é teste faltando.** Alguns são equivalentes: a alteração não muda o comportamento (por exemplo, `Buffer.from(pepper, 'utf8')` virar `Buffer.from(pepper, '')`, porque o Node já usa UTF-8 quando a codificação vem vazia). Esses ficam como estão.
 - **Código que só a integração testa** (um repositório Prisma, por exemplo) fica sem cobertura no Stryker e puxa a nota para baixo. Quando um arquivo assim entrar, tire-o do `mutate` em vez de baixar a nota mínima.
 
@@ -491,11 +552,11 @@ A aplicação carrega o `.env` na inicialização, pelo `ConfigModule` do `@nest
 | `NODE_ENV`                                          | `development`                                         | Ambiente de execução                                                                                                                                                |
 | `PORT`                                              | `3000`                                                | Porta HTTP da API                                                                                                                                                   |
 | `TRUSTED_PROXIES`                                   | vazio                                                 | Opcional. IPs ou faixas CIDR dos proxies na frente da API, separados por vírgula (`10.0.1.0/24,10.0.2.0/24`). Vazio: nenhum proxy é confiável. Veja "IP do cliente" |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `oficina`                                             | Credenciais e banco criados pelo container do Postgres                                                                                                              |
-| `POSTGRES_PORT`                                     | `5436`                                                | Porta do Postgres na sua máquina. Não é a 5432 porque as portas 5432 a 5435 já são usadas por outros projetos locais                                                |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `oficina`                                             | Credenciais e banco criados pelo container do Postgres. Só o `docker/compose.yml` usa: a API lê a `DATABASE_URL`                                                    |
+| `POSTGRES_PORT`                                     | `5436`                                                | Porta do Postgres na sua máquina, também só do `docker/compose.yml`. Não é a 5432 porque as portas 5432 a 5435 já são usadas por outros projetos locais             |
 | `DATABASE_URL`                                      | `postgresql://oficina:oficina@localhost:5436/oficina` | Conexão usada pela aplicação e pela CLI do Prisma. Escrita por extenso, sem `${...}`                                                                                |
 | `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET`             | —                                                     | Opcionais. Chaves do [NestJS Observe](https://observe.nestjs.com) (monitoramento), que veio no template. Sem elas, o app roda normalmente e não envia telemetria    |
-| `BETTER_AUTH_SECRET`                                | gerado com `openssl rand -base64 32`                  | Assina os cookies e os tokens de sessão. Trocar derruba todas as sessões                                                                                            |
+| `BETTER_AUTH_SECRET`                                | gerado com `openssl rand -base64 32`                  | Assina os cookies e o refresh token e cifra a chave privada do JWT. Trocar derruba todas as sessões e exige apagar as linhas de `auth.jwks`                         |
 | `BETTER_AUTH_URL`                                   | `http://localhost:3000`                               | URL pública da API, usada pelo Better Auth para callbacks e checagem de origem                                                                                      |
 | `PASSWORD_PEPPER`                                   | gerado com `openssl rand -base64 32`                  | Segredo do Argon2 nas senhas. Trocar invalida todas as senhas. Use um valor diferente do `BETTER_AUTH_SECRET`                                                       |
 | `EMAIL_FROM`                                        | —                                                     | Remetente (`Nome <endereço>` ou só o endereço). No Gmail, o mesmo endereço do `SMTP_USER`                                                                           |
@@ -517,25 +578,25 @@ InvalidEnvironmentError: Variáveis de ambiente inválidas:
 Regras atuais:
 
 - `NODE_ENV` é obrigatória e precisa ser `development`, `production` ou `test`.
-- `PORT` e `POSTGRES_PORT` são números inteiros de 0 a 65535, com padrão `3000` e `5436`.
+- `PORT` e `SMTP_PORT` são números inteiros de 0 a 65535, com padrão `3000` e `587`.
 - `DATABASE_URL` é obrigatória e precisa ser uma URL `postgres://` ou `postgresql://`.
-- `POSTGRES_USER`, `POSTGRES_PASSWORD` e `POSTGRES_DB` são obrigatórias.
 - `OBSERVE_APP_KEY` e `OBSERVE_APP_SECRET` são opcionais.
 - `BETTER_AUTH_SECRET` e `PASSWORD_PEPPER` são obrigatórias, com pelo menos 32 caracteres.
 - `BETTER_AUTH_URL` é obrigatória e precisa ser uma URL `http://` ou `https://`.
 - `EMAIL_FROM`, `SMTP_HOST`, `SMTP_USER` e `SMTP_PASSWORD` são obrigatórias.
 
+As `POSTGRES_*` não são validadas, porque a API não as lê: em produção, basta a `DATABASE_URL`.
+
 Valor vazio (`PORT=`) conta como variável ausente.
 
-**Leitura agrupada.** O código não lê `process.env` direto. O `src/configuration/configuration-env.ts` agrupa as variáveis por assunto, e cada parte da aplicação lê pelo `ConfigService`:
+**Leitura agrupada.** O código não lê `process.env` direto; a exceção são as chaves do Observe, no `app.module.ts`, que monta esse módulo antes de o `ConfigService` existir. O `src/configuration/configuration-env.ts` agrupa as variáveis por assunto, e cada parte da aplicação lê pelo `ConfigService`:
 
 | Chave                                                                                        | Variável                                                             |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `app.port`                                                                                   | `PORT` (número, padrão `3000`)                                       |
+| `app.trustedProxies`                                                                         | `TRUSTED_PROXIES` (lista, vazia por padrão)                          |
 | `app.env`                                                                                    | `NODE_ENV`                                                           |
 | `database.url`                                                                               | `DATABASE_URL`                                                       |
-| `database.user`, `database.password`, `database.dbName`                                      | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                  |
-| `database.port`                                                                              | `POSTGRES_PORT` (número, padrão `5436`)                              |
 | `auth.secret`, `auth.url`, `auth.passwordPepper`                                             | `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `PASSWORD_PEPPER`           |
 | `email.from`, `email.smtp.host`, `email.smtp.port`, `email.smtp.user`, `email.smtp.password` | `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` |
 
@@ -555,7 +616,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │   ├── __test__/                # testes (o caminho dentro de cada tipo espelha o src/)
 │   │   ├── fakes/               # fakes compartilhados (ex.: fakes/shared/fake-queue.ts)
 │   │   ├── utils/               # builders compartilhados (ex.: utils/shared/make-authenticated-user.ts)
-│   │   ├── unit/                # unitários (ex.: unit/modules/authenticate/domain/)
+│   │   ├── unit/                # unitários (ex.: unit/shared/interface-adapters/auth/)
 │   │   └── integration/         # Postgres descartável (Testcontainers) e a API via HTTP
 │   │       └── setup/           # global-setup.ts, startApp, helpers de autenticação e do Prisma
 │   ├── main.ts                  # cria a aplicação e sobe o servidor HTTP
@@ -565,7 +626,8 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │   │   │                        # opções do ConfigModule e Swagger (swagger.ts, /docs)
 │   │   └── errors/              # erros do assunto configuração (InvalidEnvironmentError)
 │   ├── modules/                 # um módulo por contexto delimitado (ver abaixo)
-│   │   └── authenticate/        # autenticação com Better Auth: login por código, senha com Argon2
+│   │   ├── authenticate/        # autenticação com Better Auth: login por código, senha com Argon2
+│   │   └── customers/           # clientes e veículos: por enquanto só as pastas, como modelo de módulo
 │   └── shared/                  # código compartilhado entre módulos
 │       ├── shared.module.ts     # exporta PrismaService, MEDIATOR, QUEUE, ERROR_REPORTER e EMAIL_SENDER
 │       ├── domain/
@@ -575,7 +637,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │       │   ├── queue/           # Queue, o mapa de mensagens QueueMessages
 │       │   ├── monitoring/      # ErrorReporter
 │       │   ├── email/           # EmailSender
-│       │   └── auth/            # papéis (ROLES), recursos e ações (PERMISSIONS) e as portas SessionReader e PermissionChecker
+│       │   └── auth/            # papéis (ROLES), recursos e ações (PERMISSIONS) e as portas AccessTokenVerifier, SessionReader e PermissionChecker
 │       ├── interface-adapters/
 │       │   ├── auth/            # AuthGuard e PermissionsGuard globais e os decorators @Public, @RequirePermissions, @CurrentUser
 │       │   └── http/            # DomainErrorFilter, que traduz DomainError em resposta HTTP,
@@ -589,11 +651,11 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 │           ├── monitoring/      # LoggerErrorReporterAdapter
 │           └── email/           # NodemailerEmailSenderAdapter (SMTP) e createEmailSender, que monta o transporte SMTP
 ├── docs/
-│   └── comunicacao-entre-modulos.md  # guia: eventos, outbox e consumidor idempotente
+│   └── comunicacao-entre-modulos.md  # guia: eventos, outbox, inbox e consumidor idempotente
 ├── prisma/
 │   └── schema/                  # schema do banco, um arquivo por módulo
 │       ├── main.prisma          # generator, datasource e a lista de schemas do Postgres
-│       └── auth.prisma          # schema auth: users, sessions, accounts, verifications
+│       └── auth.prisma          # schema auth: users, sessions, accounts, verifications, jwks
 ├── migrations/                  # migrations geradas pelo Prisma
 ├── docker/
 │   └── compose.yml              # Postgres para desenvolvimento
@@ -618,7 +680,7 @@ As opções do `ConfigModule` (validação, agrupamento, `.env`) ficam em `src/c
 
 O build gera a pasta `build/`, ignorada pelo git.
 
-**Estrutura de um módulo.** Cada contexto delimitado vira uma pasta em `src/modules/` (monólito modular, como no [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)). Dentro de cada módulo, as camadas seguem a Clean Architecture da referência da FIAP. O `authenticate` foi o primeiro a ganhar código e serve de exemplo:
+**Estrutura de um módulo.** Cada contexto delimitado vira uma pasta em `src/modules/` (monólito modular, como no [modular-monolith-with-ddd](https://github.com/kgrzybek/modular-monolith-with-ddd)). Dentro de cada módulo, as camadas seguem a Clean Architecture da referência da FIAP. O `customers` ainda não tem código, mas já tem todas as pastas e serve de modelo para os próximos. O `authenticate` não tem todas: os usuários, as sessões e as rotas dele são do Better Auth, e ele não publica eventos, então não precisa de `domain/`, `interface-adapters/` nem `outbox/`. As pastas vazias que ele tem são para receber os eventos do Customers e informar o nome dos funcionários ao WorkOrders.
 
 ```
 src/modules/<módulo>/
@@ -632,13 +694,15 @@ src/modules/<módulo>/
 │   ├── dtos/               # entrada e saída dos casos de uso (dados simples, sem decorator)
 │   └── use-cases/          # um arquivo por caso de uso
 ├── interface-adapters/
-│   ├── controllers/        # rotas do Nest, DTOs de HTTP em controllers/dtos/ (class-validator, @ApiProperty)
+│   ├── controllers/        # um controller por caso de uso (<caso-de-uso>.controller.ts), DTOs de HTTP em
+│   │                       # controllers/dtos/ (class-validator, @ApiProperty)
 │   │                       # e a documentação Swagger de cada rota em controllers/docs/
 │   └── presenters/         # transformam a saída do caso de uso na resposta da API
 ├── frameworks-drivers/
 │   ├── database/           # repositórios e DAOs com Prisma
 │   ├── outbox/             # relay do outbox do módulo
-│   └── subscribers/        # consumidores da Queue (eventos de outros módulos)
+│   ├── inbox/              # processador do inbox do módulo
+│   └── subscribers/        # consumidores da Queue: gravam no inbox os eventos de outros módulos
 └── integration-events/     # contratos dos eventos que o módulo publica (MediatorEvents e QueueMessages)
 
 src/__test__/unit/modules/<módulo>/          # domain/ e application/, com fakes
@@ -656,20 +720,22 @@ As dependências apontam para dentro: `frameworks-drivers` → `interface-adapte
 
 Na leitura, montar a entidade só para convertê-la de volta em DTO é trabalho à toa: a entidade existe para proteger as regras na hora de mudar o estado, e buscar dados não muda nada. Por isso o DAO pode fazer a consulta do jeito mais barato (um `select` só com os campos da tela, um `join`) e devolver o DTO direto. O repositório nunca é usado para leitura de tela, e o DAO nunca é usado para alterar dados.
 
-**Documentação Swagger fora do controller.** As respostas de cada rota (`@ApiNoContentResponse`, `@ApiBadRequestResponse`...) ficam num decorator composto com o `applyDecorators` do Nest, em `controllers/docs/<rota>.docs.ts`, e o método do controller usa só ele (`@ApiSetPassword()`). O `@ApiTags` fica na classe. Os decorators do Swagger nunca vão para o caso de uso: eles descrevem a resposta HTTP, e o caso de uso não conhece HTTP.
+**Um controller por caso de uso.** Cada controller chama um só caso de uso, tem uma só rota e leva o nome dele: `create-customer.controller.ts` chama o `CreateCustomerUseCase`. Uma rota nova é um controller novo, mesmo quando o caminho se repete: um `GET` e um `POST` no mesmo caminho são dois controllers. Os testes seguem a mesma divisão, com um spec por controller.
 
-**Formato dos erros no Swagger.** A API devolve dois formatos de erro, e cada um tem um DTO em `src/shared/interface-adapters/http/dtos/` para o Swagger:
+**Documentação Swagger fora do controller.** As respostas de cada rota (`@ApiNoContentResponse`, `@ApiBadRequestResponse`...) ficam num decorator composto com o `applyDecorators` do Nest, em `controllers/docs/<rota>.docs.ts`, e o método do controller usa só ele (`@ApiCreateCustomer()`). O `@ApiTags` fica na classe. Os decorators do Swagger nunca vão para o caso de uso: eles descrevem a resposta HTTP, e o caso de uso não conhece HTTP.
 
-| DTO                      | Quem responde assim                                                         | Corpo                                                                  |
-| ------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `DomainErrorResponseDto` | `DomainErrorFilter` (erro de domínio)                                       | `{ statusCode, code, message }`                                        |
-| `HttpErrorResponseDto`   | o próprio Nest: `ValidationPipe` (400) e exceções HTTP, como o 401 do guard | `{ statusCode, message, error? }`, com `message` em lista na validação |
+**Formato dos erros no Swagger.** A API devolve dois formatos de erro:
 
-O 401 é declarado uma vez para todas as rotas no `src/configuration/swagger.ts` (`addGlobalResponse`), porque o `AuthGuard` é global; as rotas não repetem o `@ApiUnauthorizedResponse`. Uma rota `@Public()` também aparece com o 401 no `/docs`. Quando um status pode vir nos dois formatos (o 400 de uma rota com corpo validado e regra de domínio), o decorator da rota usa `oneOf` com `getSchemaPath` e registra os DTOs com `@ApiExtraModels`, como em `set-password.docs.ts`.
+| Quem responde assim                                                         | Corpo                                                                  |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `DomainErrorFilter` (erro de domínio)                                       | `{ statusCode, code, message }`                                        |
+| o próprio Nest: `ValidationPipe` (400) e exceções HTTP, como o 401 do guard | `{ statusCode, message, error? }`, com `message` em lista na validação |
+
+O do Nest tem um DTO para o Swagger, o `HttpErrorResponseDto` (`src/shared/interface-adapters/http/dtos/`). O do erro de domínio ainda não tem: crie-o na mesma pasta com a primeira rota que o documentar. O 401 é declarado uma vez para todas as rotas no `src/configuration/swagger.ts` (`addGlobalResponse`), porque o `AuthGuard` é global; as rotas não repetem o `@ApiUnauthorizedResponse`. Uma rota `@Public()` também aparece com o 401 no `/docs`. Quando um status pode vir nos dois formatos (o 400 de uma rota com corpo validado e regra de domínio), o decorator da rota usa `oneOf` com `getSchemaPath` e registra os DTOs com `@ApiExtraModels`.
 
 **Erros ficam junto do assunto a que pertencem**, numa pasta `errors/`, com um arquivo por erro no formato `<nome>.error.ts`. Por exemplo, `src/configuration/errors/invalid-environment.error.ts`. Nos módulos, os erros de domínio ficam em `src/modules/<módulo>/domain/errors/`.
 
-**Erro de domínio vira HTTP num lugar só.** Todo erro de domínio estende `DomainError` (`src/shared/domain/errors/domain-error.ts`) e declara um `code` (`PASSWORD_ALREADY_SET`) e um `kind`. O `DomainErrorFilter` (`src/shared/interface-adapters/http/domain-error.filter.ts`), registrado como `APP_FILTER` no `app.module.ts`, traduz o `kind` em status e responde `{ statusCode, code, message }`. Por isso controller não tem `try/catch` nem `BadRequestException`: ele chama o caso de uso e deixa o erro subir.
+**Erro de domínio vira HTTP num lugar só.** Todo erro de domínio estende `DomainError` (`src/shared/domain/errors/domain-error.ts`) e declara um `code` (`CUSTOMER_NOT_FOUND`) e um `kind`. O `DomainErrorFilter` (`src/shared/interface-adapters/http/domain-error.filter.ts`), registrado como `APP_FILTER` no `app.module.ts`, traduz o `kind` em status e responde `{ statusCode, code, message }`. Por isso controller não tem `try/catch` nem `BadRequestException`: ele chama o caso de uso e deixa o erro subir.
 
 | `kind`          | Status |
 | --------------- | ------ |

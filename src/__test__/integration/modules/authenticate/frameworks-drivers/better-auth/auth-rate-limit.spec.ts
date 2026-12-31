@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  APP_ORIGIN,
-  startApp,
-  stopApp,
-  type TestApp,
-} from '../../../../setup/app.js';
+import { startApp, stopApp, type TestApp } from '../../../../setup/app.js';
+import { BROWSER_HEADERS } from '../../../../setup/auth.js';
 
 let testApp: TestApp;
 
@@ -26,8 +22,7 @@ describe('BetterAuthOptionsFactory rate limit', () => {
         {
           method: 'POST',
           headers: {
-            'content-type': 'application/json',
-            origin: APP_ORIGIN,
+            ...BROWSER_HEADERS,
             'x-forwarded-for': `198.51.100.${attempt}`,
           },
           body: JSON.stringify({
@@ -39,7 +34,6 @@ describe('BetterAuthOptionsFactory rate limit', () => {
       statuses.push(response.status);
     }
 
-    expect(statuses.slice(0, 3)).not.toContain(429);
-    expect(statuses[3]).toBe(429);
+    expect(statuses).toEqual([401, 401, 401, 429]);
   });
 });

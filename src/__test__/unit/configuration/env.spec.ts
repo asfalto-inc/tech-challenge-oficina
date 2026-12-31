@@ -8,11 +8,7 @@ const PEPPER_32_CHARS = 'p'.repeat(32);
 const VALID_CONFIG = {
   NODE_ENV: 'development',
   PORT: '4001',
-  POSTGRES_PORT: '5499',
   DATABASE_URL: 'postgresql://oficina:secret@localhost:5499/oficina',
-  POSTGRES_USER: 'oficina',
-  POSTGRES_PASSWORD: 'secret',
-  POSTGRES_DB: 'oficina',
   OBSERVE_APP_KEY: 'observe-app-key',
   OBSERVE_APP_SECRET: 'observe-app-secret',
   BETTER_AUTH_SECRET: SECRET_32_CHARS,
@@ -27,9 +23,8 @@ const VALID_CONFIG = {
 
 const VALIDATED_CONFIG = {
   ...VALID_CONFIG,
-  TRUSTED_PROXIES: [],
+  TRUSTED_PROXIES: '',
   PORT: 4001,
-  POSTGRES_PORT: 5499,
   SMTP_PORT: 465,
 };
 
@@ -40,12 +35,8 @@ describe('validate', () => {
     expect(validatedConfig).toStrictEqual({
       NODE_ENV: 'development',
       PORT: 4001,
-      TRUSTED_PROXIES: [],
-      POSTGRES_PORT: 5499,
+      TRUSTED_PROXIES: '',
       DATABASE_URL: 'postgresql://oficina:secret@localhost:5499/oficina',
-      POSTGRES_USER: 'oficina',
-      POSTGRES_PASSWORD: 'secret',
-      POSTGRES_DB: 'oficina',
       OBSERVE_APP_KEY: 'observe-app-key',
       OBSERVE_APP_SECRET: 'observe-app-secret',
       BETTER_AUTH_SECRET: SECRET_32_CHARS,
@@ -74,7 +65,6 @@ describe('validate', () => {
     const config = {
       ...VALID_CONFIG,
       PORT: value,
-      POSTGRES_PORT: value,
       SMTP_PORT: value,
     };
 
@@ -83,7 +73,6 @@ describe('validate', () => {
     expect(validatedConfig).toStrictEqual({
       ...VALIDATED_CONFIG,
       PORT: 3000,
-      POSTGRES_PORT: 5436,
       SMTP_PORT: 587,
     });
   });
@@ -107,7 +96,7 @@ describe('validate', () => {
     },
   );
 
-  it('should turn TRUSTED_PROXIES into a list of IP addresses and CIDR ranges', () => {
+  it('should keep TRUSTED_PROXIES as text, without spaces or empty entries, because the ConfigModule does not copy a list to process.env', () => {
     const config = {
       ...VALID_CONFIG,
       TRUSTED_PROXIES: '10.0.1.0/24, 10.0.2.15,,2001:db8::/32 , ::1',
@@ -115,12 +104,9 @@ describe('validate', () => {
 
     const validatedConfig = validate(config);
 
-    expect(validatedConfig.TRUSTED_PROXIES).toStrictEqual([
-      '10.0.1.0/24',
-      '10.0.2.15',
-      '2001:db8::/32',
-      '::1',
-    ]);
+    expect(validatedConfig.TRUSTED_PROXIES).toBe(
+      '10.0.1.0/24,10.0.2.15,2001:db8::/32,::1',
+    );
   });
 
   it.each([
@@ -131,7 +117,7 @@ describe('validate', () => {
 
     const validatedConfig = validate(config);
 
-    expect(validatedConfig.TRUSTED_PROXIES).toStrictEqual([]);
+    expect(validatedConfig.TRUSTED_PROXIES).toBe('');
   });
 
   it.each([
@@ -152,9 +138,6 @@ describe('validate', () => {
   it.each([
     { variable: 'NODE_ENV' },
     { variable: 'DATABASE_URL' },
-    { variable: 'POSTGRES_USER' },
-    { variable: 'POSTGRES_PASSWORD' },
-    { variable: 'POSTGRES_DB' },
     { variable: 'BETTER_AUTH_SECRET' },
     { variable: 'BETTER_AUTH_URL' },
     { variable: 'PASSWORD_PEPPER' },
@@ -175,9 +158,6 @@ describe('validate', () => {
     { variable: 'PORT', value: '-1' },
     { variable: 'PORT', value: '65536' },
     { variable: 'PORT', value: '3000.5' },
-    { variable: 'POSTGRES_PORT', value: 'abc' },
-    { variable: 'POSTGRES_PORT', value: '-1' },
-    { variable: 'POSTGRES_PORT', value: '65536' },
     { variable: 'DATABASE_URL', value: 'not-a-url' },
     { variable: 'DATABASE_URL', value: 'mysql://oficina:secret@localhost/x' },
     {
@@ -188,7 +168,6 @@ describe('validate', () => {
       variable: 'DATABASE_URL',
       value: 'postgresqlx://oficina:secret@localhost/x',
     },
-    { variable: 'POSTGRES_USER', value: '' },
     { variable: 'BETTER_AUTH_SECRET', value: 's'.repeat(31) },
     { variable: 'BETTER_AUTH_URL', value: 'not-a-url' },
     { variable: 'BETTER_AUTH_URL', value: 'localhost:3000' },
