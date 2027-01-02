@@ -9,6 +9,7 @@ Tech challenge da primeira fase da Postech da FIAP.
   - [O mise: versões iguais para todo mundo](#o-mise-versões-iguais-para-todo-mundo)
   - [Passo a passo](#passo-a-passo)
   - [Rodando a aplicação](#rodando-a-aplicação)
+    - [API em Docker com o Postgres local](#api-em-docker-com-o-postgres-local)
   - [Banco de dados: Postgres e Prisma](#banco-de-dados-postgres-e-prisma)
   - [Documentação da API: Swagger](#documentação-da-api-swagger)
   - [Autenticação: Better Auth](#autenticação-better-auth)
@@ -42,7 +43,7 @@ API em [NestJS](https://nestjs.com) 12 com TypeScript 6, ESM e pnpm. Por enquant
 | ---------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | git                                                              | Clonar o repositório                        | —                                                                                                             |
 | [mise](https://mise.jdx.dev)                                     | Instalar Node e pnpm nas versões do projeto | Instalação no passo a passo abaixo                                                                            |
-| [Docker](https://docs.docker.com/get-docker/) com Docker Compose | Rodar o Postgres e os testes de integração  | No Windows com WSL 2: Docker Desktop com a integração do WSL ativada (Settings → Resources → WSL Integration) |
+| [Docker](https://docs.docker.com/get-docker/) com Docker Compose | Rodar o Postgres e os testes de integração  | Confira se `docker version` mostra a seção `Server` e se `docker compose version` responde |
 | VS Code (recomendado)                                            | Editor com lint e formatação integrados     | O projeto já traz `.vscode/settings.json` e `extensions.json`                                                 |
 
 Você **não** precisa instalar Node nem pnpm antes: o mise instala os dois.
@@ -144,6 +145,44 @@ curl http://localhost:3000/docs-json
 
 # outra porta
 PORT=4000 pnpm start:dev
+```
+
+#### API em Docker com o Postgres local
+
+Use o `.env` preenchido conforme o [passo a passo](#passo-a-passo). Se precisar subir o banco do projeto, rode `pnpm docker:up`, confirme o estado `healthy` com `pnpm docker:ps` e aplique as migrations com `pnpm db:migrate` no host. Se já tiver um Postgres local, use a porta e as credenciais dele.
+
+Na rede padrão do Docker, `localhost` dentro do contêiner aponta para o próprio contêiner. Se o Postgres está acessível no host do Docker Engine, use `--add-host` com `host-gateway` para criar o nome `postgres-host` dentro do contêiner. O Compose do projeto publica a porta `5432` do Postgres na porta `5436` do host. O exemplo usa essa porta e as credenciais locais do `.env.example`. [Referência de `--add-host` no Docker](https://docs.docker.com/reference/cli/docker/container/run/#add-entries-to-container-hosts-file---add-host)
+
+```bash
+docker build -t oficina-api:local .
+docker run --rm -d --name oficina-api \
+  --add-host=postgres-host:host-gateway \
+  --publish 127.0.0.1:3000:3000 --env-file .env \
+  --env NODE_ENV=production --env PORT=3000 \
+  --env DATABASE_URL=postgresql://oficina:oficina@postgres-host:5436/oficina \
+  oficina-api:local
+```
+
+Se o Docker Engine roda em outra máquina ou VM, use na `DATABASE_URL` um IP ou nome DNS do Postgres que o contêiner consiga alcançar e dispense `--add-host`. O Postgres precisa aceitar conexões na interface e porta escolhidas.
+
+Abra `http://localhost:3000/docs`. Para conferir a conexão com o banco, rode uma consulta somente de leitura a partir do contêiner com a mesma `DATABASE_URL` da API. O resultado esperado é `1`.
+
+```bash
+docker exec oficina-api node --input-type=module -e '
+  import pg from "pg";
+  const client = new pg.Client({
+    connectionString: process.env.DATABASE_URL,
+    connectionTimeoutMillis: 5000,
+  });
+  try {
+    await client.connect();
+    const { rows } = await client.query("SELECT 1 AS ok");
+    console.log(rows[0].ok);
+  } finally {
+    await client.end();
+  }
+'
+docker stop oficina-api
 ```
 
 ### Banco de dados: Postgres e Prisma
